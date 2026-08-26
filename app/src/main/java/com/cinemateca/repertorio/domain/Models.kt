@@ -33,8 +33,13 @@ data class Work(
      * somam para chegar em "11.482 Paginas" / "246h Em tela".
      */
     val unitCount: Int = 0,
-    /** Capa/poster. Vazio cai no placeholder listrado do design. */
+    /** Capa/poster, retrato 2:3. Vazio cai no placeholder listrado do design. */
     val coverUrl: String = "",
+    /**
+     * Imagem paisagem para o hero do detalhe (o "still" do handoff). So a TMDB
+     * tem; livros ficam sem, e o hero cai no poster sem cortar.
+     */
+    val backdropUrl: String = "",
     val average: String = "",
     val ratingsCount: String = "",
     /** Distribuicao de notas 1..5, em porcentagem da barra mais alta. */

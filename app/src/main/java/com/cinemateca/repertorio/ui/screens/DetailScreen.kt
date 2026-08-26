@@ -23,13 +23,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cinemateca.repertorio.domain.Review
 import com.cinemateca.repertorio.domain.Work
-import com.cinemateca.repertorio.ui.components.CoverArt
+import coil3.compose.AsyncImage
+import com.cinemateca.repertorio.ui.components.StripedSurface
 import com.cinemateca.repertorio.ui.components.HairLine
 import com.cinemateca.repertorio.ui.components.Histogram
 import com.cinemateca.repertorio.ui.components.InitialsAvatar
@@ -58,12 +60,31 @@ fun DetailScreen(
         contentPadding = PaddingValues(top = 18.dp, bottom = 24.dp),
     ) {
         item(key = "hero") {
-            Box(Modifier.fillMaxWidth().height(246.dp)) {
-                CoverArt(
-                    url = work.coverUrl,
-                    modifier = Modifier.fillMaxSize(),
-                    shape = RectangleShape,
-                )
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(246.dp)
+                    .background(Rep.bg)
+            ) {
+                val hasBackdrop = work.backdropUrl.isNotBlank()
+                val heroUrl = if (hasBackdrop) work.backdropUrl else work.coverUrl
+
+                when {
+                    heroUrl.isBlank() -> StripedSurface(
+                        modifier = Modifier.fillMaxSize(),
+                        shape = RectangleShape,
+                    )
+
+                    else -> AsyncImage(
+                        model = heroUrl,
+                        contentDescription = null,
+                        modifier = Modifier.fillMaxSize(),
+                        // O backdrop já é paisagem: preenche a faixa perdendo quase nada.
+                        // Sem ele sobra o pôster, que é 2:3 — cortar para caber decepava
+                        // a arte, então ele entra inteiro e a faixa fica com folga nas laterais.
+                        contentScale = if (hasBackdrop) ContentScale.Crop else ContentScale.Fit,
+                    )
+                }
                 Text(
                     text = "voltar".uppercase(),
                     color = Rep.ink(0.78f),

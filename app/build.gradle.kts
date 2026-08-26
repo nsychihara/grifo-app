@@ -11,17 +11,23 @@ plugins {
 }
 
 /**
- * Chave da TMDB, lida de local.properties (que não vai para o versionamento).
+ * Chaves de API, lidas de local.properties (que não vai para o versionamento).
  *
- * Sem ela o modo Filmes fica sem catálogo — a Open Library, do lado dos livros,
- * é pública e não precisa de chave. Lido pela API de providers para não furar o
- * cache de configuração do Gradle.
+ * As duas são obrigatórias para haver catálogo: sem a da TMDB o modo Filmes fica
+ * vazio, sem a do Google Books o modo Livros fica. Lidas pela API de providers
+ * para não furar o cache de configuração do Gradle.
  */
-val tmdbApiKey: String = providers.fileContents(
+private val localProperties = providers.fileContents(
     rootProject.layout.projectDirectory.file("local.properties")
-).asText.map { text ->
-    Properties().apply { load(StringReader(text)) }.getProperty("TMDB_API_KEY", "")
-}.orElse("").get()
+).asText.map { text -> Properties().apply { load(StringReader(text)) } }
+
+fun localProperty(name: String): String =
+    localProperties.map { it.getProperty(name, "") }.orElse("").get()
+
+val tmdbApiKey: String = localProperty("TMDB_API_KEY")
+
+/** Chave do Google Books, fonte do catálogo de livros. */
+val googleBooksApiKey: String = localProperty("GOOGLE_BOOKS_API_KEY")
 
 android {
     namespace = "com.cinemateca.repertorio"
@@ -35,6 +41,7 @@ android {
         versionName = "0.1.0"
 
         buildConfigField("String", "TMDB_API_KEY", "\"$tmdbApiKey\"")
+        buildConfigField("String", "GOOGLE_BOOKS_API_KEY", "\"$googleBooksApiKey\"")
     }
 
     buildTypes {

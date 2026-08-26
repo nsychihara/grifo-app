@@ -3,6 +3,7 @@ package com.cinemateca.repertorio.data
 import android.content.Context
 import com.cinemateca.repertorio.BuildConfig
 import com.cinemateca.repertorio.data.local.RepertorioDatabase
+import com.cinemateca.repertorio.data.remote.GoogleBooksApi
 import com.cinemateca.repertorio.data.remote.OpenLibraryApi
 import com.cinemateca.repertorio.data.remote.RemoteCatalog
 import com.cinemateca.repertorio.data.remote.TmdbApi
@@ -34,23 +35,58 @@ class AppContainer(context: Context) {
     }
 
     private val tmdbKey: String get() = BuildConfig.TMDB_API_KEY
+    private val googleBooksKey: String get() = BuildConfig.GOOGLE_BOOKS_API_KEY
 
-    /** A chave da TMDB entra em toda requisição, em vez de método a método. */
-    private val tmdbKeyInterceptor = Interceptor { chain ->
+    /** As chaves entram em toda requisição, em vez de método a método. */
+    private fun queryKeyInterceptor(name: String, value: () -> String) = Interceptor { chain ->
         val request = chain.request()
         val url: HttpUrl = request.url.newBuilder()
-            .addQueryParameter("api_key", tmdbKey)
+            .addQueryParameter(name, value())
             .build()
         chain.proceed(request.newBuilder().url(url).build())
+    }
+
+    /**
+     * O Google Books responde 503 `backendFailed` de vez em quando, sem motivo e
+     * sem persistir — na chamada seguinte volta 200. Duas tentativas extras
+     * resolvem sem que a tela precise saber que houve tropeço.
+     */
+    private val retryOnServerError = Interceptor { chain ->
+        var response = chain.proceed(chain.request())
+        var tentativa = 0
+        while (response.code >= 500 && tentativa < MAX_RETRIES) {
+            response.close()
+            tentativa++
+            response = chain.proceed(chain.request())
+        }
+        response
     }
 
     private val baseClient by lazy { OkHttpClient.Builder().build() }
 
     private val tmdbClient by lazy {
-        baseClient.newBuilder().addInterceptor(tmdbKeyInterceptor).build()
+        baseClient.newBuilder()
+            .addInterceptor(queryKeyInterceptor("api_key") { tmdbKey })
+            .build()
+    }
+
+    private val googleBooksClient by lazy {
+        baseClient.newBuilder()
+            .addInterceptor(queryKeyInterceptor("key") { googleBooksKey })
+            .addInterceptor(retryOnServerError)
+            .build()
     }
 
     private val converter by lazy { json.asConverterFactory("application/json".toMediaType()) }
+
+    private val googleBooksApi: GoogleBooksApi by lazy {
+        Retrofit.Builder()
+            .baseUrl(GoogleBooksApi.BASE_URL)
+            .client(googleBooksClient)
+            .addConverterFactory(converter)
+            .build()
+            .create(GoogleBooksApi::class.java)
+    }
 
     private val openLibraryApi: OpenLibraryApi by lazy {
         Retrofit.Builder()
@@ -76,10 +112,16 @@ class AppContainer(context: Context) {
         LiveRepertorioRepository(
             dao = database.dao(),
             remote = RemoteCatalog(
+                googleBooks = googleBooksApi,
                 openLibrary = openLibraryApi,
                 tmdb = tmdbApi,
+                googleBooksEnabled = googleBooksKey.isNotBlank(),
                 tmdbEnabled = tmdbKey.isNotBlank(),
             ),
         )
+    }
+
+    private companion object {
+        const val MAX_RETRIES = 2
     }
 }
