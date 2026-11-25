@@ -1,169 +1,145 @@
-# Repertório
+# 🦅 Grifo
 
-App Android de livros e filmes — registrar, avaliar e descobrir, no espírito de um diário
-pessoal. Dois modos independentes (**Livros** e **Filmes**) alternados por um seletor fixo no
-topo, cinco destinos na barra inferior (Diário, Buscar, Registrar, Listas, Perfil).
+**Diário pessoal de livros e filmes para Android.** Registre o que leu e assistiu, avalie, escreva resenhas e descubra novas obras, com catálogo real e todos os seus dados guardados no aparelho.
 
-A implementação segue o handoff de design em [`design_handoff_repertorio/`](design_handoff_repertorio/README.md).
-O HTML lá dentro é **referência visual**, não código de produção — as telas foram reconstruídas
-em Jetpack Compose.
+![Kotlin](https://img.shields.io/badge/Kotlin-2.2-7F52FF?logo=kotlin&logoColor=white)
+![Jetpack Compose](https://img.shields.io/badge/Jetpack_Compose-Material_3-4285F4?logo=jetpackcompose&logoColor=white)
+![Room](https://img.shields.io/badge/Room-2.8-3DDC84?logo=android&logoColor=white)
+![Retrofit](https://img.shields.io/badge/Retrofit-2.12-48B983)
+![minSdk](https://img.shields.io/badge/minSdk-26-3DDC84?logo=android&logoColor=white)
 
-## Abrir o projeto
+<!--
+## Telas
 
-Abra a pasta `Cinemateca/` no **Android Studio** (Ladybug ou mais novo) e deixe o Gradle
-sincronizar. Ele baixa o Android SDK 36 e usa o JDK que vem embutido.
+| Diário | Busca | Detalhe | Perfil |
+| --- | --- | --- | --- |
+| ![Diário](docs/screenshots/diario.png) | ![Busca](docs/screenshots/busca.png) | ![Detalhe](docs/screenshots/detalhe.png) | ![Perfil](docs/screenshots/perfil.png) |
+-->
 
-Pela linha de comando é preciso um **JDK 17+** e o SDK do Android configurado
-(`local.properties` com `sdk.dir`, ou a variável `ANDROID_HOME`):
+## Funcionalidades
 
-```bash
-./gradlew assembleDebug
-```
-
-Estado verificado: `assembleDebug` e `assembleRelease` passam, e `lintDebug` fecha com
-**0 erros**. Os 17 avisos restantes são sugestões de versão mais nova de dependência (as
-versões estão fixadas de propósito) e um `ObsoleteSdkInt` no ícone — tirar o qualificador
-`-v26` quebra o link de recursos, então ele fica.
-
-### Verificado rodando
-
-Em emulador Pixel 8 / Android 17 (1080×2400), sem nenhum crash:
-
-- as cinco telas, o detalhe e a bottom sheet, com a tipografia e as cores do handoff;
-- a Open Library respondendo de verdade — capas, sinopse, média e distribuição reais;
-- o ciclo completo de registro: avaliar na sheet → gravar no Room → reaparecer no topo do
-  feed, com as estatísticas do perfil recalculadas;
-- a troca Livros/Filmes, com vocabulário e unidades trocando junto.
-
-O modo Filmes rodou sem chave da TMDB: catálogo vazio e placeholders listrados, como previsto.
-
-Não há AVD versionado no projeto. Se `emulator -list-avds` vier vazio, crie um pelo Device
-Manager do Android Studio.
-
-### OneDrive
-
-O projeto está dentro de uma pasta sincronizada pelo OneDrive, que trava arquivos enquanto
-sincroniza. Isso faz o Gradle falhar com `AccessDeniedException` ao apagar intermediários:
-
-```
-Unable to delete directory '...\app\build\intermediates\...'
-```
-
-Quando acontecer, `rm -rf app/build` e rode de novo. A solução definitiva é mover o projeto
-para uma pasta fora do OneDrive.
+- **Dois modos independentes, Livros e Filmes**, alternados por um seletor fixo no topo. Vocabulário e unidades mudam junto com o modo.
+- **Busca e descoberta com catálogo real**: Google Books para livros (em português) e TMDB para filmes.
+- **Detalhe da obra** com capa, sinopse, nota média e distribuição das notas da comunidade, quando a fonte oferece esse dado.
+- **Registro rápido** numa bottom sheet: nota, resenha e data, salvos localmente.
+- **Diário** com o histórico dos seus registros, obras em andamento com progresso, estantes e favoritos.
+- **Perfil com estatísticas**, histograma de notas e meta, tudo calculado a partir dos dados locais.
+- **Diário que funciona offline**: cada registro guarda um retrato da obra, então o histórico sobrevive à falta de rede ou a uma obra sair do catálogo.
 
 ## Stack
 
-| | |
-|---|---|
-| Linguagem | Kotlin 2.2.10 |
-| UI | Jetpack Compose (BOM 2026.06.01) + Material 3 |
-| Build | AGP 8.12.3 / Gradle 8.14.3 |
-| SDK | min 26 · target/compile 36 |
-| Imagens | Coil 3 |
+| Camada | Tecnologia |
+| --- | --- |
+| Linguagem | Kotlin 2.2 |
+| UI | Jetpack Compose (BOM 2026.06) + Material 3 |
+| Estado | ViewModel + StateFlow |
+| Persistência | Room 2.8 (KSP) |
 | Rede | Retrofit 2.12 + kotlinx.serialization |
-| Local | Room 2.8 (KSP) |
-| Fontes | Newsreader + DM Mono, empacotadas em `res/font` (SIL OFL) |
+| Imagens | Coil 3 |
+| Build | AGP 8.12 · Gradle 8.14 · minSdk 26 · targetSdk 36 |
+| Fontes | Newsreader + DM Mono, empacotadas em `res/font` |
 
-`minSdk 26` porque a Newsreader só existe como fonte variável e os pesos vêm de
-`FontVariation`, que exige API 26 — e porque `java.time` entra junto.
+## Arquitetura
+
+```mermaid
+flowchart LR
+    UI[Telas em Compose] --> VM[ViewModel<br/>StateFlow único]
+    VM --> R[RepertorioRepository]
+    R --> RC[Catálogo remoto]
+    R --> DB[(Room)]
+    RC --> GB[Google Books]
+    RC --> OL[Open Library]
+    RC --> TM[TMDB]
+```
+
+- **Camadas separadas** em `domain` (modelos e interface do repositório), `data` (APIs, Room e repositórios) e `ui` (telas, componentes e tema).
+- **"Catálogo de fora, diário de dentro"**: busca, capas, sinopses e notas da comunidade vêm das APIs; registros, resenhas, estantes, progresso e meta ficam no Room.
+- **Um repositório, duas implementações**: `LiveRepertorioRepository` (APIs + Room) e `SampleRepertorioRepository` (dados em memória, usado em previews).
+- **Injeção de dependências manual** via `AppContainer`. O grafo é raso, e Hilt traria mais cerimônia que ganho.
+- **Navegação dirigida por estado**: aba, detalhe e sheet descrevem tudo o que pode estar na tela, sem Navigation Compose.
+- **Design tokens como fonte da verdade**: cores, formas e tipografia vivem em `Tokens.kt` e `Type.kt`, e nenhuma tela inventa valores próprios.
+- **Falhas de rede não derrubam o app**: sem rede ou sem chave, a busca devolve vazio e o detalhe mantém o que já tinha.
 
 ## Estrutura
 
-```
+```text
 app/src/main/java/com/cinemateca/repertorio/
-├── MainActivity.kt              única Activity, edge-to-edge
-├── RepertorioApplication.kt     guarda o AppContainer
-├── domain/                      modelos + a interface do repositório
+├── MainActivity.kt               # única Activity, edge-to-edge
+├── RepertorioApplication.kt      # guarda o AppContainer
+├── domain/                       # modelos + interface do repositório
 ├── data/
-│   ├── AppContainer.kt          fiação manual (Retrofit, Room, repositório)
-│   ├── LiveRepertorioRepository.kt   catálogo remoto + diário local
-│   ├── SampleRepertorioRepository.kt conteúdo do protótipo, em memória
-│   ├── SeedContent.kt           semente de demonstração (remover antes de publicar)
-│   ├── Formats.kt               "4,2", "8,4 mil", "11.482", "246h"
-│   ├── local/                   Room: entidades, DAO, banco
-│   └── remote/                  Open Library, TMDB e o mapeamento para Work
+│   ├── AppContainer.kt           # injeção manual (Retrofit, Room, repositório)
+│   ├── LiveRepertorioRepository.kt
+│   ├── SampleRepertorioRepository.kt
+│   ├── SeedContent.kt            # conteúdo de demonstração da primeira abertura
+│   ├── Formats.kt / CoverUrls.kt
+│   ├── local/                    # Room: entidades, DAO e banco
+│   └── remote/                   # Google Books, Open Library, TMDB e RemoteCatalog
 └── ui/
-    ├── RepertorioApp.kt         a casca: seletor + conteúdo + barra + sheet
-    ├── RepertorioViewModel.kt   todo o estado num StateFlow
-    ├── DateLabels.kt            "Quinta, 20 ago" no formato do design
-    ├── theme/                   Tokens.kt (cores/formas), Type.kt (escala), Theme.kt
-    ├── components/              RepIcons, Primitives, Chrome (seletor + barra)
-    └── screens/                 Diary, Search, Lists, Profile, Detail, LogSheet
+    ├── RepertorioApp.kt          # seletor + conteúdo + barra inferior + sheet
+    ├── RepertorioViewModel.kt    # todo o estado num StateFlow
+    ├── theme/                    # tokens de cor, forma e tipografia
+    ├── components/               # ícones, primitivos e chrome
+    └── screens/                  # Diário, Busca, Listas, Perfil, Detalhe e LogSheet
 ```
 
-**Os tokens de design são a fonte da verdade.** `Rep`, `RepType` e `RepShape` espelham as
-tabelas do handoff um a um. Tela nova não inventa cor nem tamanho: puxa de lá, e opacidade
-sai de `Rep.ink(alpha)`.
+## Como rodar
 
-**A navegação é dirigida por estado**, como no protótipo: `tab` + `detail` + `sheet` descrevem
-tudo o que pode estar na tela. Não há Navigation Compose — se entrarem deep links ou uma
-pilha de detalhes, `RepertorioApp.kt` é onde ele entra.
+### Pré-requisitos
 
-## De onde vêm os dados
+- Android Studio recente, ou JDK 17+ com o Android SDK 36 configurado
+- Uma chave da [Google Books API](https://console.cloud.google.com/apis/library/books.googleapis.com)
+- Uma chave da [TMDB](https://www.themoviedb.org/settings/api)
 
-**Catálogo de fora, diário de dentro.**
+### Passos
 
-| | Fonte |
-|---|---|
-| Buscar, descobrir, sinopse, capa, nota da comunidade | Open Library (livros) e TMDB (filmes) |
-| Registros, notas, resenhas, favoritos, estantes, progresso, meta | Room, no aparelho |
-| Estatísticas do perfil e histograma | calculados a partir do Room |
+1. Clone o repositório:
 
-Tudo passa por `RepertorioRepository`. Há duas implementações: `LiveRepertorioRepository`
-(a de verdade) e `SampleRepertorioRepository` (o conteúdo do protótipo em memória, útil para
-preview e teste). A fiação é manual, em `AppContainer` — o grafo é raso e Hilt seria mais
-cerimônia que ganho.
+   ```bash
+   git clone https://github.com/nsychihara/grifo-app.git
+   ```
 
-Ids carregam a origem: `ol:OL123W`, `tmdb:550`. Cada registro grava um **retrato** da obra
-(`WorkSnapshot`), então o diário sobrevive a ficar sem rede ou a uma obra sair do catálogo.
+2. Adicione as chaves ao arquivo `local.properties`, na raiz do projeto (ele não vai para o versionamento):
 
-### A chave da TMDB
+   ```properties
+   GOOGLE_BOOKS_API_KEY=sua_chave_do_google_books
+   TMDB_API_KEY=sua_chave_da_tmdb
+   ```
 
-A Open Library é pública e não precisa de nada. A TMDB precisa de chave — **sem ela o modo
-Filmes fica sem catálogo** (a busca devolve vazio e a descoberta cai no acervo semente).
+   > Sem a chave do Google Books, o modo Livros fica sem catálogo. Sem a da TMDB, o modo Filmes.
 
-Pegue uma chave gratuita em [themoviedb.org](https://www.themoviedb.org/settings/api) e
-acrescente a `local.properties` (que não vai para o versionamento):
+3. Abra o projeto no Android Studio e rode no emulador ou no aparelho. Pela linha de comando:
 
-```
-TMDB_API_KEY=sua_chave_aqui
-```
+   ```bash
+   ./gradlew assembleDebug
+   ```
 
-A TMDB **exige atribuição visível** antes de publicar: "This product uses the TMDB API but is
-not endorsed or certified by TMDB." Ainda não há lugar no design para essa linha.
+   O APK fica em `app/build/outputs/apk/debug/`.
 
-### A semente
+Na primeira abertura, um conteúdo de demonstração preenche o diário para o app não começar vazio. A partir daí, tudo é editável.
 
-Banco vazio na primeira execução deixaria o app em branco, e o handoff não desenhou estados
-vazios. Até desenhar, `SeedContent` copia o conteúdo do protótipo para o Room na primeira
-abertura — daí em diante tudo é editável e real. **É andaime: apagar antes de publicar**,
-junto com a chamada em `LiveRepertorioRepository.content()`.
+## Decisões de produto
 
-## O que ficou de fora, e por quê
+O app foi construído a partir de um handoff de design ([`design_handoff_repertorio/`](design_handoff_repertorio/README.md)), com as telas reconstruídas em Jetpack Compose. Algumas escolhas divergem do protótipo de propósito:
 
-- **Blur atrás da barra inferior.** O handoff pede `backdrop-filter: blur(12px)`; ficou só a
-  cor com 94% de opacidade. Blur de fundo real precisa de `RenderEffect` (API 31+) e não
-  valeu a complexidade sobre um fundo estático.
-- **Carregamento, erro e vazio.** Não estão desenhados. Por ora a falha é silenciosa: sem
-  rede, a busca devolve lista vazia e o detalhe fica com o que já tinha. É o próximo buraco
-  de design a fechar.
-- **"+ nova lista" e "adicionar a lista".** Os botões existem no design, as telas de destino
-  não. Ficaram sem ação.
-- **Definir progresso.** Os cards "em andamento" são exibidos e persistidos, mas nada no
-  design cria ou atualiza um. Hoje só a semente os preenche.
-- **Feed social.** "Resenhas de quem você segue" e a atividade de outras pessoas precisam de
-  servidor. A seção some quando vem vazia.
+- **O feed do Diário mostra os seus próprios registros.** O protótipo previa atividade de quem você segue, mas isso depende de um servidor. Sem ele, o histórico próprio é o dado real disponível.
+- **Números sociais foram removidos**, como "214 seguindo". Número inventado é pior que número nenhum.
+- **Média e histograma somem quando a fonte não tem o dado**, em vez de mostrar valores vazios.
+- **O blur atrás da barra inferior virou cor translúcida.** Blur real exige `RenderEffect` (API 31+) e não compensava a complexidade sobre um fundo estático.
 
-## O que diverge do protótipo, de propósito
+## Próximos passos
 
-- **O feed do Diário mostra os registros do próprio usuário.** O desenho previa atividade de
-  quem você segue; sem servidor, o histórico próprio é o que existe de verdade para pôr ali.
-- **A linha do perfil** virou `@usuário · N resenhas`. O "214 seguindo" do desenho é dado
-  social que não existe, e número inventado é pior que número nenhum.
-- **Média e histograma somem quando não há dado.** A Open Library dá média e distribuição; a
-  TMDB só a média; obra recém-catalogada não dá nenhuma das duas.
-- **A data do cabeçalho** vem do relógio do aparelho (`DateLabels`), não do valor fixo
-  "Quinta, 20 ago" que o protótipo traz nos dados.
-- **As iniciais do avatar** no Diário são as do perfil (`AL`). O protótipo mostra `JV` no
-  feed e `AL` no perfil — a inconsistência parece ser do placeholder, não uma decisão.
+- Estados de carregamento, erro e vazio (hoje as falhas são silenciosas)
+- Telas para criar listas e atualizar o progresso de leitura
+- Testes unitários e pipeline de CI
+
+## Créditos
+
+- Dados de livros: [Google Books API](https://developers.google.com/books) e [Open Library](https://openlibrary.org/)
+- Dados de filmes: [TMDB](https://www.themoviedb.org/). *This product uses the TMDB API but is not endorsed or certified by TMDB.*
+- Fontes [Newsreader](https://fonts.google.com/specimen/Newsreader) e [DM Mono](https://fonts.google.com/specimen/DM+Mono), sob a SIL Open Font License
+
+## Autor
+
+**Nicholas Santos Ychihara**
+[LinkedIn](https://www.linkedin.com/in/nicholas-ychihara) · [GitHub](https://github.com/nsychihara)
