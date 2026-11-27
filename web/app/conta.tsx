@@ -4,7 +4,14 @@ import { createContext, useEffect, useRef, useState, type FormEvent, type ReactN
 import { aplicar, dadosLocais, emOrdem, requisitar } from "./armazenamento";
 
 type PerfilPessoal = { apelido: string; bio: string; foto?: string };
-export const PerfilDaConta = createContext<{ perfil: PerfilPessoal | null; salvar: (dados: PerfilPessoal) => Promise<void> } | null>(null);
+export const PerfilDaConta = createContext<{
+  perfil: PerfilPessoal | null;
+  email: string;
+  ocupado: boolean;
+  salvar: (dados: PerfilPessoal) => Promise<void>;
+  importar?: () => void;
+  sair: () => void;
+} | null>(null);
 
 export function Conta({children}: {children:ReactNode}) {
   const [perfil, definirPerfil] = useState<PerfilPessoal | null>(null);
@@ -67,34 +74,35 @@ export function Conta({children}: {children:ReactNode}) {
     } catch (e) { avisar(e instanceof Error ? e.message : "Tente novamente."); }
     finally { ocupar(false); }
   }
+  function abrirPerfil() {
+    abrir(false); avisar("");
+    window.dispatchEvent(new Event("grifo-perfil"));
+  }
   function autenticar(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault();
     const campos = new FormData(evento.currentTarget);
     void executar(cadastro ? "criar" : "entrar",{email:campos.get("email"),senha:campos.get("senha")});
   }
   return <>
-    <aside className="conta" ref={menuConta}><button className={perfil?.foto ? "link-conta com-foto" : "link-conta"}
-      aria-label={perfil?.foto ? "Minha conta" : undefined} aria-expanded={aberto}
-      onClick={() => { abrir(!aberto); avisar(""); }}>
-      {perfil?.foto ? <img src={perfil.foto} alt="" width={42} height={42} /> : perfil?.apelido || (email ? "Minha conta" : "Entrar ou criar conta")}
-    </button>
-      {aberto && <section className="painel-conta">
-        {email ? <><h2>Minha conta</h2><p>{email}</p>
-          {temLocais && <><p>Traga os registros, listas, favoritos, progresso e metas deste navegador. Itens já existentes na conta são preservados.</p>
-            <button disabled={ocupado} onClick={() => executar("importar",{dados:dadosLocais()})}>Importar dados deste navegador</button></>}
-          <button disabled={ocupado} onClick={() => executar("sair")}>Sair da conta</button></> :
-          <form onSubmit={autenticar} key={String(cadastro)}><h2>{cadastro ? "Criar conta" : "Entrar no Grifo"}</h2>
-            <label>E-mail<input type="email" name="email" autoComplete="email" required maxLength={254} /></label>
-            <label>Senha<input type="password" name="senha" autoComplete={cadastro ? "new-password" : "current-password"} required minLength={cadastro ? 10 : 1} maxLength={256} /></label>
-            {cadastro && <small>Use pelo menos 10 caracteres.</small>}
-            <button disabled={ocupado}>{cadastro ? "Criar minha conta" : "Entrar"}</button>
-            <button type="button" disabled={ocupado} onClick={() => { cadastrar(!cadastro); avisar(""); }}>{cadastro ? "Já tenho conta" : "Criar conta"}</button>
-          </form>}
+    <aside className="conta" ref={menuConta}>{email ? <button className={perfil?.foto ? "link-conta com-foto" : "link-conta"}
+      aria-label={perfil?.foto ? "Meu perfil" : undefined} title={perfil?.foto ? "Meu perfil" : undefined} onClick={abrirPerfil}>
+      {perfil?.foto ? <img src={perfil.foto} alt="" width={42} height={42} /> : perfil?.apelido || "Meu perfil"}
+    </button> : <button className="link-conta" aria-expanded={aberto} onClick={() => { abrir(!aberto); avisar(""); }}>Entrar ou criar conta</button>}
+      {aberto && !email && <section className="painel-conta">
+        <form onSubmit={autenticar} key={String(cadastro)}><h2>{cadastro ? "Criar conta" : "Entrar no Grifo"}</h2>
+          <label>E-mail<input type="email" name="email" autoComplete="email" required maxLength={254} /></label>
+          <label>Senha<input type="password" name="senha" autoComplete={cadastro ? "new-password" : "current-password"} required minLength={cadastro ? 10 : 1} maxLength={256} /></label>
+          {cadastro && <small>Use pelo menos 10 caracteres.</small>}
+          <button disabled={ocupado}>{cadastro ? "Criar minha conta" : "Entrar"}</button>
+          <button type="button" disabled={ocupado} onClick={() => { cadastrar(!cadastro); avisar(""); }}>{cadastro ? "Já tenho conta" : "Criar conta"}</button>
+        </form>
+        <p>Sem conta, seu diário fica só neste navegador.</p>
+        <button type="button" onClick={abrirPerfil}>Ver meu perfil</button>
       </section>}
       {aviso && <p role="status">{aviso}</p>}
     </aside>
-    {pronto ? <div key={email ?? "visitante"}><PerfilDaConta.Provider value={email ? { perfil, salvar: dados => emOrdem(async () => {
+    {pronto ? <div key={email ?? "visitante"}><PerfilDaConta.Provider value={email ? { perfil, email, ocupado, salvar: dados => emOrdem(async () => {
       receber(await requisitar({acao:"perfil", conta:email, ...dados}));
-    }) } : null}>{children}</PerfilDaConta.Provider></div> : <main><p>Carregando diário…</p>{aviso && <button onClick={() => location.reload()}>Tentar novamente</button>}</main>}
+    }), importar: temLocais ? () => executar("importar",{dados:dadosLocais()}) : undefined, sair: () => executar("sair") } : null}>{children}</PerfilDaConta.Provider></div> : <main><p>Carregando diário…</p>{aviso && <button onClick={() => location.reload()}>Tentar novamente</button>}</main>}
   </>;
 }

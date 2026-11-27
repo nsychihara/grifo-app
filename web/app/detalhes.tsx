@@ -29,7 +29,7 @@ export function PainelObra({ modal, aoFechar, children }: {
 }
 
 export function Ficha({ obra, secao }: { obra: Obra; secao: Secao }) {
-  const [dados, definir] = useState<Partial<Obra> & { fonte?: string }>({});
+  const [dados, definir] = useState<Partial<Obra> & { fonte?: string; ondeAssistir?: { tipo: string; servicos: { nome: string; logo: string }[] }[] }>({});
   const [carregando, carregar] = useState(true);
   const autor = obra.detalhe.split(" · ")[0];
   useEffect(() => {
@@ -58,6 +58,14 @@ export function Ficha({ obra, secao }: { obra: Obra; secao: Secao }) {
         carregando ? "Consultando nota média…" : "Nota média indisponível"}</small>
     </div></div>
     <h3>Sinopse</h3><p className="sinopse">{(dados.fonte === "Google Books" ? dados.sinopse : undefined) || obra.sinopse || ficha.sinopse || (carregando ? "Carregando sinopse…" : "O catálogo não disponibilizou uma sinopse.")}</p>
+    {secao === "filmes" && (carregando || dados.ondeAssistir) && <section className="onde-assistir"><h3>Onde assistir</h3>
+      {carregando ? <p>Consultando streamings…</p> : dados.ondeAssistir?.length ? <div className="grupos-streaming">
+        {dados.ondeAssistir.map(grupo => <div key={grupo.tipo}><small>{grupo.tipo}</small><ul>
+          {grupo.servicos.map(servico => <li key={servico.nome}><img src={servico.logo} alt={servico.nome} title={servico.nome} width={44} height={44} /></li>)}
+        </ul></div>)}
+      </div> : <p>Não está em nenhum streaming no Brasil no momento.</p>}
+      {dados.ondeAssistir && <small className="fonte-streaming">Dados de JustWatch</small>}
+    </section>}
   </>;
 }
 

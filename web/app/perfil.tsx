@@ -93,7 +93,7 @@ export function Perfil({ secao, abrirDiario }: { secao: Secao; abrirDiario: () =
   const livros = secao === "livros";
   const ano = new Date().getFullYear();
   const chave = "grifo.meta.v1." + secao + "." + ano;
-  const padrao = livros ? 52 : 200;
+  const padrao = livros ? 24 : 100;
   const [meta, setMeta] = useState(padrao);
   const [editando, editar] = useState(false);
   const [aviso, setAviso] = useState("");
@@ -145,8 +145,11 @@ export function Perfil({ secao, abrirDiario }: { secao: Secao; abrirDiario: () =
     {conta && <div className="identidade-perfil">
       {perfil?.foto ? <img className="foto-perfil" src={perfil.foto} alt="Foto de perfil" /> :
         <span aria-hidden="true">{Array.from(perfil?.apelido || "✦")[0].toLocaleUpperCase("pt-BR")}</span>}
-      {perfil?.apelido && <h2>{perfil.apelido}</h2>}
-      {!perfil?.apelido && <h2>Meu perfil</h2>}
+      <div className="nome-perfil">
+        {perfil?.apelido && <h2>{perfil.apelido}</h2>}
+        {!perfil?.apelido && <h2>Meu perfil</h2>}
+        <small>{conta.email}</small>
+      </div>
       {perfil?.bio && <p>{perfil.bio}</p>}
       {editarPerfil ? <form className="editar-identidade perfil" onSubmit={salvarPerfil}>
         <label>Foto de perfil<input name="foto" type="file" accept="image/jpeg,image/png,image/webp" disabled={salvandoPerfil} /></label>
@@ -156,8 +159,13 @@ export function Perfil({ secao, abrirDiario }: { secao: Secao; abrirDiario: () =
           <button type="button" disabled={salvandoPerfil} onClick={() => { definirEdicao(false); definirAviso(""); }}>Cancelar</button>
           <button className="principal" disabled={salvandoPerfil}>Salvar perfil</button>
         </div>
-      </form> : <div className="controles"><button onClick={() => { definirEdicao(true); definirAviso(""); }}>Editar perfil</button></div>}
+      </form> : <div className="controles"><button onClick={() => { definirEdicao(true); definirAviso(""); }}>Editar perfil</button>
+        <button disabled={conta.ocupado} onClick={conta.sair}>Sair da conta</button></div>}
       {avisoPerfil && <p role="status">{avisoPerfil}</p>}
+      {conta.importar && <div className="importar-perfil">
+        <p>Este navegador tem registros, listas, favoritos, progresso ou metas fora da sua conta. Itens já existentes na conta são preservados.</p>
+        <div className="controles"><button disabled={conta.ocupado} onClick={conta.importar}>Importar dados deste navegador</button></div>
+      </div>}
     </div>}
     <dl className="estatisticas">
       <div><dt>{livros ? "Livros lidos" : "Filmes assistidos"}</dt><dd>{obras.size}</dd></div>

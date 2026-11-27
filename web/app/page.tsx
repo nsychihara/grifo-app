@@ -1,7 +1,7 @@
 "use client";
 
 import { armazenamento } from "./armazenamento";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { type Secao, type Obra, type Registro } from "./catalogo";
 
 import { Busca, Capa } from "./busca";
@@ -13,6 +13,15 @@ import { DestinoLista, Ficha, PainelObra } from "./detalhes";
 import { Perfil } from "./perfil";
 import { lerRegistros, prefixoDiario } from "./registros";
 import { nomeDeTransicao, transicao } from "./transicao";
+
+const rotulosDaNota = ["Ruim", "Regular", "Bom", "Muito bom", "Excelente"];
+const desenhoDaEstrela = "M12 2.9l2.8 5.7 6.3.9-4.55 4.45 1.07 6.27L12 17.27l-5.62 2.95 1.07-6.27L2.9 9.5l6.3-.9z";
+
+function Estrelas({ nota }: { nota: number }) {
+  return <span className="estrelas" role="img" aria-label={nota + " de 5 estrelas"}>
+    {[1,2,3,4,5].map(n => <svg key={n} viewBox="0 0 24 24" data-cheia={n <= nota} aria-hidden="true"><path d={desenhoDaEstrela} /></svg>)}
+  </span>;
+}
 
 function agruparPorMes(registros: Registro[]) {
   const meses = new Map<string, Registro[]>();
@@ -34,6 +43,12 @@ export default function Inicio() {
   const [area, setArea] = useState<"diario" | "listas" | "perfil">("diario");
   const [termoTopo, setTermoTopo] = useState("");
   const [buscaTopo, setBuscaTopo] = useState({ termo: "", envio: 0 });
+
+  useEffect(() => {
+    function abrirPerfil() { setArea("perfil"); }
+    window.addEventListener("grifo-perfil", abrirPerfil);
+    return () => window.removeEventListener("grifo-perfil", abrirPerfil);
+  }, []);
 
   function buscarNoTopo(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault();
@@ -60,7 +75,6 @@ export default function Inicio() {
     <nav className="atalhos" aria-label="Área da seção">
       <button aria-pressed={area === "diario"} onClick={() => setArea("diario")}>Diário</button>
       <button aria-pressed={area === "listas"} onClick={() => setArea("listas")}>{secao === "livros" ? "Estantes" : "Sessões"}</button>
-      <button aria-pressed={area === "perfil"} onClick={() => setArea("perfil")}>Perfil</button>
     </nav>
     {area !== "diario" && <form className="busca busca-topo" role="search" aria-label="Busca no cabeçalho" onSubmit={buscarNoTopo}>
       <input type="search" aria-label={secao === "filmes" ? "Buscar filme no cabeçalho" : "Buscar livro no cabeçalho"}
@@ -145,7 +159,7 @@ function Diario({ secao, buscaTopo }: { secao: Secao; buscaTopo: { termo: string
               <div className="texto-registro">
                 <b><button className="titulo-obra" onClick={() => abrirObra(r.obra)}>{r.obra.titulo}</button></b>
                 <small>{r.obra.detalhe}</small>
-                <span className="estrelas" aria-label={r.nota + " de 5 estrelas"}>{"★".repeat(r.nota)}{"☆".repeat(5-r.nota)}</span>
+                <Estrelas nota={r.nota} />
                 {r.resenha && <p className="resenha">{r.resenha}</p>}
               </div>
             </li>;
@@ -171,7 +185,8 @@ function Diario({ secao, buscaTopo }: { secao: Secao; buscaTopo: { termo: string
     </div>
     {acompanhamento.aviso && <p role="alert">{acompanhamento.aviso}</p>}
     <DestinoLista obra={obra} secao={secao} />
-    <form onSubmit={salvar}><h3>Registrar no diário</h3><fieldset className="avaliar"><legend>Sua nota</legend>{[1,2,3,4,5].map(n => <label key={n} className="estrela" data-ativa={n <= nota}><input type="radio" name="nota" required aria-label={n + " de 5"} checked={nota === n} onChange={() => setNota(n)} /><span /></label>)}</fieldset>
+    <form onSubmit={salvar}><h3>Registrar no diário</h3><fieldset className="avaliar"><legend>Sua nota<small>{nota ? nota + " de 5 · " + rotulosDaNota[nota - 1] : "Escolha de 1 a 5"}</small></legend>
+      <div className="escala-nota">{[1,2,3,4,5].map(n => <label key={n} className="estrela" data-ativa={n <= nota} style={{ "--i": n } as CSSProperties}><input type="radio" name="nota" required aria-label={n + " de 5, " + rotulosDaNota[n - 1]} checked={nota === n} onChange={() => setNota(n)} /><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d={desenhoDaEstrela} /></svg></span></label>)}</div></fieldset>
     <label>Sua resenha<textarea name="resenha" rows={5} placeholder="O que ficou com você?" /></label>
     <p role="alert">{erro}</p><div className="acoes"><button type="button" onClick={() => modal.current?.close()}>Cancelar</button><button className="principal">Salvar no diário</button></div></form></>}</PainelObra></main>;
 }

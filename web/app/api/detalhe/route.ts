@@ -1,6 +1,20 @@
 import { detalharGoogleBooks, encontrarLivroNoGoogle } from "../google-books";
 import { selecao } from "../../catalogo";
 
+type Servico = { provider_name: string; logo_path?: string; display_priority: number };
+const gruposDeStreaming = [["Assinatura", "flatrate"], ["Grátis", "free", "ads"], ["Aluguel ou compra", "rent", "buy"]];
+
+function ondeAssistir(brasil: Record<string, Servico[] | string> = {}) {
+  return gruposDeStreaming.map(([tipo, ...chaves]) => {
+    const servicos = new Map<string, { nome: string; logo: string }>();
+    for (const servico of chaves.flatMap(chave => Array.isArray(brasil[chave]) ? brasil[chave] : []).sort((a, b) => a.display_priority - b.display_priority)) {
+      const base = servico.provider_name.toLowerCase().replace(/\+/g, " plus").replace(/with ads|standard|premium|amazon channel|apple tv channel/g, "").replace(/[^a-z0-9]/g, "");
+      if (servico.logo_path && !servicos.has(base)) servicos.set(base, { nome: servico.provider_name, logo: "https://image.tmdb.org/t/p/w92" + servico.logo_path });
+    }
+    return { tipo, servicos: [...servicos.values()] };
+  }).filter(grupo => grupo.servicos.length);
+}
+
 async function consultar(url: URL) {
   const resposta = await fetch(url, { signal: AbortSignal.timeout(4500), next: { revalidate: 86400 } });
   if (!resposta.ok) throw new Error();
@@ -22,12 +36,13 @@ export async function GET(request: Request) {
     if (filme) {
       if (!process.env.TMDB_API_KEY) return Response.json({});
       const url = new URL("https://api.themoviedb.org/3/movie/" + filme[1]);
-      url.search = new URLSearchParams({ language: "pt-BR", api_key: process.env.TMDB_API_KEY }).toString();
+      url.search = new URLSearchParams({ language: "pt-BR", append_to_response: "watch/providers", api_key: process.env.TMDB_API_KEY }).toString();
       const dados = await consultar(url);
       return Response.json({
         sinopse: dados.overview || undefined,
         capa: dados.poster_path ? "https://image.tmdb.org/t/p/w500" + dados.poster_path : undefined,
         media: dados.vote_count > 0 ? dados.vote_average / 2 : undefined,
+        ondeAssistir: dados["watch/providers"] ? ondeAssistir(dados["watch/providers"].results?.BR) : undefined,
       });
     }
     const registroOpenLibrary = /^(?:\/works\/)?OL\d+W$/.test(id);
