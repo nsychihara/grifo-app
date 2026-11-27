@@ -1,0 +1,43 @@
+name: Publicar Grifo Web
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'web/**'
+      - '.github/workflows/deploy-web.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+
+      - name: Publicar na Vercel
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          staging="$(mktemp -d)"
+          git archive "${GITHUB_SHA}:web" | tar -x -C "$staging"
+          cd "$staging"
+
+          npx --yes vercel@67.0.0 deploy \
+            --scope nsychiharas-projects \
+            --project grifo-web \
+            --regions gru1 \
+            --prod --yes --token "$VERCEL_TOKEN"
+
+      - name: Testar o endereço público
+        run: curl --fail --silent --show-error --retry 3 https://grifo-web.vercel.app/ -o /dev/null

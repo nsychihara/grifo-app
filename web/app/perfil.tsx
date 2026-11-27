@@ -1,0 +1,220 @@
+import { armazenamento } from "./armazenamento";
+import { PerfilDaConta } from "./conta";
+import { useContext, useEffect, useRef, useState, type FormEvent } from "react";
+import { useAcompanhamento } from "./acompanhamento";
+import { Capa } from "./busca";
+import { lerRegistros } from "./registros";
+import { selecao, type Registro, type Secao } from "./catalogo";
+import { Ficha, PainelObra } from "./detalhes";
+
+async function prepararFoto(arquivo: File) {
+  if (arquivo.size > 10 * 1024 * 1024) throw new Error("Escolha uma imagem de até 10 MB.");
+  let imagem: ImageBitmap;
+  try { imagem = await createImageBitmap(arquivo); }
+  catch { throw new Error("Escolha uma imagem JPG, PNG ou WebP válida."); }
+  try {
+    const quadro = document.createElement("canvas");
+    quadro.width = quadro.height = 320;
+    const contexto = quadro.getContext("2d");
+    if (!contexto) throw new Error("Não foi possível preparar a foto.");
+    const lado = Math.min(imagem.width, imagem.height);
+    contexto.fillStyle = "#fffdf7";
+    contexto.fillRect(0, 0, 320, 320);
+    contexto.drawImage(imagem, (imagem.width-lado)/2, (imagem.height-lado)/2, lado, lado, 0, 0, 320, 320);
+    return quadro.toDataURL("image/jpeg", 0.85);
+  } finally { imagem.close(); }
+}
+
+function AtividadeRecenteFilmes({ registros, abrirDiario }: { registros: Registro[]; abrirDiario: () => void }) {
+  const [registroAberto, selecionar] = useState<Registro>();
+  const modal = useRef<HTMLDialogElement>(null);
+
+  return <article className="atividade-filmes">
+    <div className="cabecalho-atividade">
+      <h2>Atividade recente</h2>
+      <div className="controles"><button type="button" onClick={abrirDiario}>Abrir diário</button></div>
+    </div>
+    {registros.length === 0 ? <p className="vazio">Os filmes que você avaliar no diário aparecem aqui.</p> :
+      <ul className="grade-registros">
+        {registros.slice(0, 4).map(registro => <li key={registro.id}>
+          <button className="registro-filme" type="button" aria-label={"Ver ficha de " + registro.obra.titulo} aria-haspopup="dialog"
+            aria-describedby={"dados-registro-" + registro.id}
+            onClick={() => { selecionar(registro); modal.current?.showModal(); }}>
+            <span className="cartaz-registro">
+              <Capa obra={registro.obra} />
+              <span className="abrir-registro" aria-hidden="true">›</span>
+            </span>
+            <b>{registro.obra.titulo}</b>
+            <small className="dados-registro" id={"dados-registro-" + registro.id}><time dateTime={registro.data}>{new Date(registro.data).toLocaleDateString("pt-BR")}</time>
+              <span className="nota-registro">★ {registro.nota}/5</span>
+            </small>
+            {registro.resenha && <small className="trecho-perfil">{registro.resenha}</small>}
+          </button>
+        </li>)}
+      </ul>}
+    <PainelObra modal={modal} aoFechar={() => selecionar(undefined)}>{registroAberto && <>
+      <Ficha key={registroAberto.obra.id} secao="filmes"
+        obra={{ ...selecao.filmes.find(obra => obra.id === registroAberto.obra.id), ...registroAberto.obra }} />
+      <section className="anotacao-registro">
+        <h3>Meu registro</h3>
+        <div className="dados-registro">
+          <time dateTime={registroAberto.data}>{new Date(registroAberto.data).toLocaleDateString("pt-BR")}</time>
+          <span className="nota-registro">★ {registroAberto.nota}/5</span>
+        </div>
+        {registroAberto.resenha && <p className="resenha">{registroAberto.resenha}</p>}
+      </section>
+    </>}</PainelObra>
+  </article>;
+}
+
+export function Perfil({ secao, abrirDiario }: { secao: Secao; abrirDiario: () => void }) {
+  const conta = useContext(PerfilDaConta);
+  const perfil = conta?.perfil;
+  const [editarPerfil, definirEdicao] = useState(false);
+  const [salvandoPerfil, definirSalvando] = useState(false);
+  const [avisoPerfil, definirAviso] = useState("");
+
+  async function salvarPerfil(evento: FormEvent<HTMLFormElement>) {
+    evento.preventDefault();
+    if (!conta || salvandoPerfil) return;
+    const dados = new FormData(evento.currentTarget);
+    definirSalvando(true);
+    definirAviso("");
+    try {
+      const arquivo = dados.get("foto");
+      const foto = arquivo instanceof File && arquivo.size ? await prepararFoto(arquivo) : undefined;
+      await conta.salvar({apelido:String(dados.get("apelido")), bio:String(dados.get("bio")), foto});
+      definirEdicao(false);
+      definirAviso("Perfil salvo.");
+    } catch (erro) {
+      definirAviso(erro instanceof Error ? erro.message : "Não foi possível salvar o perfil.");
+    } finally { definirSalvando(false); }
+  }
+  const livros = secao === "livros";
+  const ano = new Date().getFullYear();
+  const chave = "grifo.meta.v1." + secao + "." + ano;
+  const padrao = livros ? 52 : 200;
+  const [meta, setMeta] = useState(padrao);
+  const [editando, editar] = useState(false);
+  const [aviso, setAviso] = useState("");
+  const [registros, setRegistros] = useState<Registro[]>([]);
+  const acompanhamento = useAcompanhamento(secao);
+
+  useEffect(() => {
+    function carregar() {
+      try {
+        setRegistros(lerRegistros(secao));
+        const valor = Number(armazenamento.getItem(chave));
+        setMeta(Number.isSafeInteger(valor) && valor > 0 ? valor : padrao);
+      } catch { setAviso("Não foi possível ler os dados do perfil."); }
+    }
+    carregar();
+    window.addEventListener("storage", carregar);
+    window.addEventListener("grifo-atualizado", carregar);
+    return () => { window.removeEventListener("storage", carregar); window.removeEventListener("grifo-atualizado", carregar); };
+  }, [secao, chave, padrao]);
+
+  const obras = new Set(registros.map(r => r.obra.id));
+  const noAno = new Set(registros.filter(r => new Date(r.data).getFullYear() === ano).map(r => r.obra.id));
+  for (const p of acompanhamento.progressos) {
+    if (p.concluido || p.anosConcluidos?.length || p.conclusaoSemData) obras.add(p.obra.id);
+    if (p.anosConcluidos?.includes(ano)) noAno.add(p.obra.id);
+  }
+  const notas = [1, 2, 3, 4, 5].map(n => registros.filter(r => r.nota === n).length);
+  const resenhas = registros.filter(r => r.resenha.trim()).length;
+  const unidades = acompanhamento.progressos.reduce((soma, p) => soma + p.atual, 0);
+  const realizadas = noAno.size;
+  const andamento = acompanhamento.progressos.filter(item => !item.concluido);
+  const media = registros.length ? (registros.reduce((total, item) => total + item.nota, 0) / registros.length)
+    .toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : null;
+
+  async function salvar(evento: FormEvent<HTMLFormElement>) {
+    evento.preventDefault();
+    const valor = Number(new FormData(evento.currentTarget).get("meta"));
+    if (!Number.isSafeInteger(valor) || valor <= 0) {
+      setAviso("Use um número inteiro maior que zero.");
+      return;
+    }
+    try {
+      await armazenamento.gravar(chave, String(valor));
+      setMeta(valor); editar(false); setAviso("Meta salva.");
+    } catch { setAviso("Não foi possível salvar sua meta neste navegador."); }
+  }
+
+  return <main className="pagina-perfil"><h1>Perfil de <em>{secao}</em></h1>
+    {conta && <div className="identidade-perfil">
+      {perfil?.foto ? <img className="foto-perfil" src={perfil.foto} alt="Foto de perfil" /> :
+        <span aria-hidden="true">{Array.from(perfil?.apelido || "✦")[0].toLocaleUpperCase("pt-BR")}</span>}
+      {perfil?.apelido && <h2>{perfil.apelido}</h2>}
+      {!perfil?.apelido && <h2>Meu perfil</h2>}
+      {perfil?.bio && <p>{perfil.bio}</p>}
+      {editarPerfil ? <form className="editar-identidade perfil" onSubmit={salvarPerfil}>
+        <label>Foto de perfil<input name="foto" type="file" accept="image/jpeg,image/png,image/webp" disabled={salvandoPerfil} /></label>
+        <label>Apelido<input name="apelido" maxLength={40} defaultValue={perfil?.apelido} autoFocus /></label>
+        <label>Bio<textarea name="bio" rows={3} maxLength={200} defaultValue={perfil?.bio} /></label>
+        <div className="acoes">
+          <button type="button" disabled={salvandoPerfil} onClick={() => { definirEdicao(false); definirAviso(""); }}>Cancelar</button>
+          <button className="principal" disabled={salvandoPerfil}>Salvar perfil</button>
+        </div>
+      </form> : <div className="controles"><button onClick={() => { definirEdicao(true); definirAviso(""); }}>Editar perfil</button></div>}
+      {avisoPerfil && <p role="status">{avisoPerfil}</p>}
+    </div>}
+    <dl className="estatisticas">
+      <div><dt>{livros ? "Livros lidos" : "Filmes assistidos"}</dt><dd>{obras.size}</dd></div>
+      <div><dt>{livros ? "Páginas marcadas" : "Minutos marcados"}</dt><dd>{unidades.toLocaleString("pt-BR")}</dd></div>
+      <div><dt>Resenhas</dt><dd>{resenhas}</dd></div>
+      <div><dt>Nota média</dt><dd>{media ? media + " / 5" : "—"}</dd></div>
+    </dl>
+    <div className="colunas perfil">
+      <article><h2>Meta de {ano}</h2>
+        <p className="placar-meta"><strong>{realizadas}</strong> de {meta} {secao}</p>
+        <progress aria-label="Progresso da meta anual" max={meta} value={Math.min(realizadas, meta)} />
+        <p>{realizadas >= meta ? "Meta alcançada!" : (meta - realizadas) + " para alcançar a meta deste ano."}</p>
+        {editando ? <form onSubmit={salvar}><label>Quantidade de {secao}
+          <input type="number" name="meta" defaultValue={meta} min="1" step="1" required autoFocus /></label>
+          <div className="acoes"><button type="button" onClick={() => editar(false)}>Cancelar</button><button className="principal">Salvar meta</button></div>
+        </form> : <div className="controles"><button onClick={() => { editar(true); setAviso(""); }}>Editar meta</button></div>}
+        <div role="status">{aviso || acompanhamento.aviso}</div>
+      </article>
+      <article><h2>Distribuição das notas</h2>
+        {notas.map((quantidade, i) => <div className="faixa-nota" key={i}>
+          <span aria-label={i + 1 + " estrelas"}>{i + 1} ★</span>
+          <progress aria-label={i + 1 + " estrelas, " + quantidade + " avaliações"} max={Math.max(1, ...notas)} value={quantidade} />
+          <small>{quantidade}</small>
+        </div>)}
+        <small>{registros.length === 1 ? "1 avaliação" : registros.length + " avaliações"}</small>
+      </article>
+    </div>
+    <div className="atividade-perfil">
+      {livros ? <article>
+        <h2>Atividade recente</h2>
+        {registros.length === 0 && <p>Suas avaliações e resenhas do diário aparecem aqui.</p>}
+        {registros.slice(0, 4).map(registro => <div className="item-perfil" key={registro.id}>
+          <Capa obra={registro.obra} />
+          <div><b>{registro.obra.titulo}</b>
+            <small>{new Date(registro.data).toLocaleDateString("pt-BR")} · {registro.nota}/5 ★</small>
+            {registro.resenha && <p className="trecho-perfil">{registro.resenha}</p>}
+          </div>
+        </div>)}
+        <div className="controles"><button onClick={abrirDiario}>Abrir diário</button></div>
+      </article> : <AtividadeRecenteFilmes registros={registros} abrirDiario={abrirDiario} />}
+      <div>
+        <article>
+          <h2>{livros ? "Lendo agora" : "Assistindo agora"}</h2>
+          {andamento.length === 0 && <p>Nenhuma obra em andamento.</p>}
+          {andamento.slice(0, 3).map(item => <div className="item-perfil" key={item.obra.id}>
+            <Capa obra={item.obra} />
+            <div><b>{item.obra.titulo}</b><small>{livros ? "Página" : "Minuto"} {item.atual}{item.total ? " de " + item.total : ""}</small></div>
+          </div>)}
+        </article>
+        <article>
+          <h2>Favoritos</h2>
+          {acompanhamento.favoritos.length === 0 && <p>Marque o coração de uma obra para guardá-la aqui.</p>}
+          {acompanhamento.favoritos.slice(0, 3).map(obra => <div className="item-perfil" key={obra.id}>
+            <Capa obra={obra} /><div><b>{obra.titulo}</b><small>{obra.detalhe}</small></div>
+          </div>)}
+        </article>
+      </div>
+    </div>
+  </main>;
+}

@@ -1,0 +1,23 @@
+# Grifo web
+
+Use Node.js 22.13 ou superior. Na pasta `web`, execute `npm install` e configure o banco antes de rodar `npm run dev`. Abra http://localhost:3000.
+
+## Banco de dados
+
+1. Crie um projeto no plano Free do [Neon](https://console.neon.tech/). No painel do projeto, abra **Connect**, deixe **Connection pooling** ativado e copie a URL de conexão.
+2. Use `.env.example` como referência e salve a URL em `DATABASE_URL` no arquivo `.env.local`. Na URL, troque `sslmode=require` por `sslmode=verify-full` para verificar o certificado do servidor. Mantenha a URL somente no servidor.
+3. Execute `npm run db:setup` na pasta `web` para criar as tabelas. Você também pode executar o conteúdo de [db/esquema.sql](db/esquema.sql) no **SQL Editor** do Neon.
+
+## Catálogos
+
+A busca de livros prioriza o Google Books em português. Ative a [Books API](https://console.cloud.google.com/apis/library/books.googleapis.com) em um projeto do Google Cloud, crie uma chave em [Credenciais](https://console.cloud.google.com/apis/credentials) e adicione `GOOGLE_BOOKS_API_KEY` ao arquivo `.env.local` na pasta `web`. Reinicie o servidor para carregar a chave. A Open Library atende buscas quando o Google Books estiver sem chave, falhar ou não encontrar resultados. Os livros já salvos continuam usando seus identificadores originais.
+
+Para pesquisar no catálogo completo de filmes, preencha `TMDB_API_KEY` no `.env.local` com a chave de API v3 da TMDB e reinicie o servidor. Sem a chave, a busca de filmes usa a seleção local. Se um catálogo estiver indisponível, a busca também consulta essa seleção.
+
+## Contas e hospedagem
+
+Como visitante, os dados ficam neste navegador. Em **Entrar ou criar conta**, cadastre um e-mail e uma senha. Após entrar, use **Importar dados deste navegador** para copiar o diário local, as listas, os favoritos, os progressos e as metas. A importação preserva a cópia local e os itens já existentes na conta. As alterações feitas durante a sessão são salvas diretamente no servidor. Entre na mesma instância do Grifo em outro navegador para acessar os dados.
+
+As contas e os diários são salvos no Postgres. Ao hospedar, selecione `web` como pasta do projeto e configure `DATABASE_URL` e `GRIFO_ORIGIN` como variáveis do servidor. Use a origem HTTPS pública do site em `GRIFO_ORIGIN`, sem barra final. As sessões expiram após 30 dias.
+
+Para gerar e iniciar a versão de produção, execute `npm run build` e depois `npm start`.
