@@ -30,7 +30,7 @@ O Grifo web é um diário de livros e filmes, com avaliações, resenhas, favori
 - **Meus registros** é uma linha do tempo agrupada por mês, com o dia em destaque, o dia da semana, a nota e a resenha. A nota usa o mesmo desenho de estrela do formulário, em 18 px: cheias até a nota e vazadas depois. As notas compactas do perfil, da ficha e dos cartões continuam como "★ 4,2".
 - **Favoritos** é uma prateleira. Em livros, as capas ficam sobre uma tábua. No celular, os favoritos aparecem antes dos registros e deslizam para o lado.
 - A nota do registro usa cinco estrelas desenhadas, sem borda nem caixa em volta. Têm 36 px, contorno mais grosso na cor da seção e se preenchem em sequência ao serem marcadas. A área de toque de cada estrela é um quadrado de 52 px, colado ao da vizinha, sem espaço morto. Ao lado de "Sua nota" aparece a nota com um rótulo: Ruim, Regular, Bom, Muito bom ou Excelente. Com o mouse, a estrela apontada cresce um pouco e as anteriores mostram a prévia. A estrela marcada dá um pulo.
-- "Estou lendo" e "Estou assistindo" fecham a ficha antes de salvar. Se der erro, o aviso aparece em **Lendo agora**.
+- "Estou lendo" fecha a ficha antes de salvar. Na ficha de um filme, "Watchlist" guarda o título para ver depois. No perfil de filmes, é possível abrir os títulos da Watchlist e removê-los pela ficha. O progresso dos filmes já registrado continua no Diário.
 
 ## Animações
 

@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from 
 import { type Secao, type Obra, type Registro } from "./catalogo";
 
 import { Busca, Capa } from "./busca";
-import { CartaoProgresso, useAcompanhamento } from "./acompanhamento";
+import { BotaoFavoritos, BotaoWatchlist, CartaoProgresso, useAcompanhamento } from "./acompanhamento";
 import { Listas } from "./listas";
 
 import { selecao } from "./catalogo";
@@ -108,10 +108,9 @@ function Diario({ secao, buscaTopo }: { secao: Secao; buscaTopo: { termo: string
   }, [secao]);
 
   const acompanhamento = useAcompanhamento(secao);
-  const { favoritos, progressos, favoritar, atualizarProgresso } = acompanhamento;
+  const { favoritos, watchlist, progressos, favoritar, alternarWatchlist, atualizarProgresso } = acompanhamento;
   const emAndamento = progressos.filter(item => !item.concluido);
   const concluidos = progressos.filter(item => item.concluido);
-  const favorito = favoritos.some(item => item.id === obra?.id);
   const progresso = progressos.find(item => item.obra.id === obra?.id);
 
   function abrirObra(item: Obra) {
@@ -133,17 +132,19 @@ function Diario({ secao, buscaTopo }: { secao: Secao; buscaTopo: { termo: string
 
   return <main className="diario" data-secao={secao}><Busca key={buscaTopo.envio} termoInicial={buscaTopo.termo} editorial secao={secao} acao="Abrir obra" escolher={abrirObra} />
     <h2 className="titulo-diario">Minha atividade</h2>
-    <section className="andamento-diario" aria-labelledby="titulo-andamento">
-      <div className="titulo"><h3 id="titulo-andamento">{livro ? "Lendo agora" : "Assistindo agora"}</h3><small>{emAndamento.length}</small></div>
-      {acompanhamento.aviso && <p role="alert">{acompanhamento.aviso}</p>}
-      <div className="trilho-andamento">
-        {!emAndamento.length && <p className="convite-andamento">Abra {livro ? "um livro" : "um filme"} e escolha “{livro ? "Estou lendo" : "Estou assistindo"}” para {livro ? "acompanhar as páginas" : "marcar onde parou"}.</p>}
-        {emAndamento.map(item => <CartaoProgresso key={item.obra.id} item={item} secao={secao} atualizar={atualizarProgresso} abrir={abrirObra} />)}
-      </div>
+    {!obra && acompanhamento.aviso && <p role="alert">{acompanhamento.aviso}</p>}
+    {(livro || progressos.length > 0) && <section className="andamento-diario" aria-label={livro ? "Progresso de leitura" : "Progresso dos filmes"}>
+      {(livro || emAndamento.length > 0) && <>
+        <div className="titulo"><h3>{livro ? "Lendo agora" : "Assistindo agora"}</h3><small>{emAndamento.length}</small></div>
+        <div className="trilho-andamento">
+          {livro && !emAndamento.length && <p className="convite-andamento">Abra um livro e escolha “Estou lendo” para acompanhar as páginas.</p>}
+          {emAndamento.map(item => <CartaoProgresso key={item.obra.id} item={item} secao={secao} atualizar={atualizarProgresso} abrir={abrirObra} />)}
+        </div>
+      </>}
       {!!concluidos.length && <details className="concluidas"><summary>{livro ? "Leituras concluídas" : "Filmes concluídos"} ({concluidos.length})</summary>
         <div className="lista-concluidas">{concluidos.map(item => <CartaoProgresso key={item.obra.id} item={item} secao={secao} atualizar={atualizarProgresso} abrir={abrirObra} />)}</div>
       </details>}
-    </section>
+    </section>}
     <div className="corpo-diario">
       <section className="registros-diario" aria-labelledby="titulo-registros">
         <div className="titulo"><h3 id="titulo-registros">Meus registros</h3><small>{registros.length}</small></div>
@@ -177,11 +178,11 @@ function Diario({ secao, buscaTopo }: { secao: Secao; buscaTopo: { termo: string
     <PainelObra modal={modal} aoFechar={() => selecionar(undefined)}>{obra && <>
     <Ficha key={obra.id} obra={obra} secao={secao} />
     <div className="controles">
-      <button type="button" aria-pressed={favorito} onClick={() => favoritar(obra)}>{favorito ? "♥ Nos favoritos" : "♡ Favoritar"}</button>
-      <button type="button" disabled={!!progresso && !progresso.concluido}
+      <BotaoFavoritos key={obra.id} obra={obra} favoritos={favoritos} favoritar={favoritar} />
+      {livro ? <button type="button" disabled={!!progresso && !progresso.concluido}
         onClick={() => { modal.current?.close(); void atualizarProgresso({ obra, atual: 0, total: progresso?.total ?? null, concluido: false }); }}>
-        {progresso && !progresso.concluido ? "Em andamento" : livro ? "Estou lendo" : "Estou assistindo"}
-      </button>
+        {progresso && !progresso.concluido ? "Em andamento" : "Estou lendo"}
+      </button> : <BotaoWatchlist key={obra.id} marcado={watchlist.some(item => item.id === obra.id)} alternar={() => alternarWatchlist(obra)} />}
     </div>
     {acompanhamento.aviso && <p role="alert">{acompanhamento.aviso}</p>}
     <DestinoLista obra={obra} secao={secao} />

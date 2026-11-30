@@ -1,28 +1,34 @@
 import { armazenamento } from "./armazenamento";
-import { useEffect, useState, type CSSProperties, type FormEvent } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { Capa } from "./busca";
 import type { Obra, Secao } from "./catalogo";
+import { limiteFavoritos, prefixoFavoritos } from "./chaves";
 import { nomeDeTransicao, transicao } from "./transicao";
 
 type Progresso = { obra: Obra; atual: number; total: number | null; concluido: boolean; anosConcluidos?: number[]; conclusaoSemData?: boolean };
 
 export function useAcompanhamento(secao: Secao) {
   const base = "grifo.acompanhamento.v1." + secao + ".";
+  const prefixoFavorito = prefixoFavoritos(secao);
   const [favoritos, setFavoritos] = useState<Obra[]>([]);
+  const [watchlist, setWatchlist] = useState<Obra[]>([]);
   const [progressos, setProgressos] = useState<Progresso[]>([]);
   const [aviso, setAviso] = useState("");
 
   function carregar() {
     const obras: Obra[] = [];
+    const paraAssistir: Obra[] = [];
     const andamento: Progresso[] = [];
     for (const chave of armazenamento.chaves()) {
       if (!chave.startsWith(base)) continue;
       const valor = armazenamento.getItem(chave);
       if (!valor) continue;
-      if (chave.startsWith(base + "favorito.")) obras.push(JSON.parse(valor));
+      if (chave.startsWith(prefixoFavorito)) obras.push(JSON.parse(valor));
+      if (secao === "filmes" && chave.startsWith(base + "watchlist.")) paraAssistir.push(JSON.parse(valor));
       if (chave.startsWith(base + "progresso.")) andamento.push(JSON.parse(valor));
     }
     setFavoritos(obras.sort((a, b) => a.titulo.localeCompare(b.titulo, "pt-BR")));
+    setWatchlist(paraAssistir.sort((a, b) => a.titulo.localeCompare(b.titulo, "pt-BR")));
     setProgressos(andamento.sort((a, b) => a.obra.titulo.localeCompare(b.obra.titulo, "pt-BR")));
   }
 
@@ -41,15 +47,24 @@ export function useAcompanhamento(secao: Secao) {
     try {
       if (valor === null) await armazenamento.gravar(base + chave, null);
       else await armazenamento.gravar(base + chave, JSON.stringify(valor));
-      transicao(carregar);
+      if (chave.startsWith("watchlist.")) window.dispatchEvent(new Event("grifo-atualizado"));
+      else transicao(carregar);
       setAviso("");
       return true;
     } catch { setAviso("Não foi possível salvar a alteração neste navegador."); return false; }
   }
 
-  function favoritar(obra: Obra) {
+  async function favoritar(obra: Obra, retirar: string[]) {
     const marcado = favoritos.some(item => item.id === obra.id);
-    gravar("favorito." + obra.id, marcado ? null : obra);
+    const dados: Record<string, string | null> = Object.fromEntries(retirar.map(id => [prefixoFavorito + id, null]));
+    dados[prefixoFavorito + obra.id] = marcado ? null : JSON.stringify(obra);
+    try { await armazenamento.gravarFavoritos(secao, dados); }
+    finally { window.dispatchEvent(new Event("grifo-atualizado")); }
+  }
+
+  function alternarWatchlist(obra: Obra) {
+    const marcado = watchlist.some(item => item.id === obra.id);
+    return gravar("watchlist." + obra.id, marcado ? null : obra);
   }
 
   function atualizarProgresso(item: Progresso) {
@@ -60,7 +75,92 @@ export function useAcompanhamento(secao: Secao) {
     return gravar("progresso." + item.obra.id, { ...item, anosConcluidos: [...anos], conclusaoSemData });
   }
 
-  return { favoritos, progressos, aviso, favoritar, atualizarProgresso };
+  return { favoritos, watchlist, progressos, aviso, favoritar, alternarWatchlist, atualizarProgresso };
+}
+
+export function BotaoFavoritos({ obra, favoritos, favoritar }: {
+  obra: Obra; favoritos: Obra[]; favoritar: (obra: Obra, retirar: string[]) => Promise<void>;
+}) {
+  const modal = useRef<HTMLDialogElement>(null);
+  const [escolhendo, escolher] = useState(false);
+  const [retirar, definirRetirada] = useState<string[]>([]);
+  const [salvando, setSalvando] = useState(false);
+  const [erro, setErro] = useState("");
+  const marcado = favoritos.some(item => item.id === obra.id);
+  const quantidade = Math.max(0, favoritos.length - limiteFavoritos + 1);
+  const selecionados = retirar.filter(id => favoritos.some(item => item.id === id));
+
+  async function salvar(ids: string[]) {
+    setSalvando(true);
+    setErro("");
+    try {
+      await favoritar(obra, ids);
+      modal.current?.close();
+    } catch (falha) {
+      setErro(falha instanceof Error && falha.name === "Error" ? falha.message : "Não foi possível salvar os favoritos. Tente novamente.");
+    } finally { setSalvando(false); }
+  }
+
+  function alternar() {
+    if (salvando) return;
+    if (marcado || !quantidade) { void salvar([]); return; }
+    setErro("");
+    escolher(true);
+    modal.current?.showModal();
+  }
+
+  return <>
+    <button type="button" aria-pressed={marcado} aria-disabled={salvando} onClick={alternar}>
+      {marcado ? "♥ Nos favoritos" : "♡ Favoritar"}
+    </button>
+    {!escolhendo && erro && <p role="alert">{erro}</p>}
+    <dialog className="escolha-favoritos" ref={modal} aria-labelledby="titulo-escolha-favoritos" aria-describedby="descricao-escolha-favoritos"
+      onCancel={evento => { if (salvando) evento.preventDefault(); }}
+      onClose={evento => { evento.stopPropagation(); escolher(false); definirRetirada([]); setErro(""); }}>
+      <h2 id="titulo-escolha-favoritos">{quantidade ? "Substituir favorito" : "Adicionar favorito"}</h2>
+      <p id="descricao-escolha-favoritos">{marcado ? <><strong>{obra.titulo}</strong> já está nos favoritos.</> :
+        quantidade === 0 ? <>Há uma vaga para <strong>{obra.titulo}</strong>.</> :
+        <>Para adicionar <strong>{obra.titulo}</strong>, escolha {quantidade === 1 ? "um favorito" : quantidade + " favoritos"} para retirar.</>}</p>
+      <form onSubmit={evento => {
+        evento.preventDefault();
+        if (!salvando && !marcado && selecionados.length === quantidade) void salvar(selecionados);
+      }}>
+        {quantidade > 0 && !marcado && <div className="opcoes-favoritos" role="group" aria-label="Favoritos atuais">
+          {favoritos.map(item => <label key={item.id}>
+            <input type={quantidade === 1 ? "radio" : "checkbox"} name="retirar-favorito" checked={selecionados.includes(item.id)} disabled={salvando}
+              onChange={evento => {
+                if (quantidade === 1) definirRetirada([item.id]);
+                else definirRetirada(evento.target.checked ? [...selecionados, item.id] : selecionados.filter(id => id !== item.id));
+              }} />
+            <Capa obra={item} /><span><b>{item.titulo}</b><small>{item.detalhe}</small></span>
+          </label>)}
+        </div>}
+        {erro && <p role="alert">{erro}</p>}
+        <div className="acoes">
+          <button type="button" disabled={salvando} onClick={() => modal.current?.close()}>Cancelar</button>
+          <button className="principal" disabled={salvando || marcado || selecionados.length !== quantidade}>
+            {quantidade ? "Confirmar troca" : "Adicionar"}
+          </button>
+        </div>
+      </form>
+    </dialog>
+  </>;
+}
+
+export function BotaoWatchlist({ marcado, alternar }: { marcado: boolean; alternar: () => Promise<boolean> }) {
+  const [salvando, setSalvando] = useState(false);
+
+  async function salvar() {
+    setSalvando(true);
+    try { await alternar(); }
+    finally { setSalvando(false); }
+  }
+
+  return <button type="button" aria-label="Watchlist" title={marcado ? "Remover da Watchlist" : "Adicionar à Watchlist"}
+    aria-pressed={marcado} aria-disabled={salvando}
+    onClick={() => { if (!salvando) void salvar(); }}>
+    {marcado ? "✓ Na Watchlist" : "+ Watchlist"}
+  </button>;
 }
 
 function tempo(minutos: number) {

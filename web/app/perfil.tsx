@@ -1,11 +1,12 @@
 import { armazenamento } from "./armazenamento";
 import { PerfilDaConta } from "./conta";
 import { useContext, useEffect, useRef, useState, type FormEvent } from "react";
-import { useAcompanhamento } from "./acompanhamento";
+import { BotaoWatchlist, useAcompanhamento } from "./acompanhamento";
 import { Capa } from "./busca";
 import { lerRegistros } from "./registros";
-import { selecao, type Registro, type Secao } from "./catalogo";
+import { selecao, type Obra, type Registro, type Secao } from "./catalogo";
 import { Ficha, PainelObra } from "./detalhes";
+import { FavoritosPerfil } from "./favoritos-perfil";
 
 async function prepararFoto(arquivo: File) {
   if (arquivo.size > 10 * 1024 * 1024) throw new Error("Escolha uma imagem de até 10 MB.");
@@ -63,6 +64,30 @@ function AtividadeRecenteFilmes({ registros, abrirDiario }: { registros: Registr
         </div>
         {registroAberto.resenha && <p className="resenha">{registroAberto.resenha}</p>}
       </section>
+    </>}</PainelObra>
+  </article>;
+}
+
+function Watchlist({ watchlist, alternarWatchlist, aviso }: Pick<ReturnType<typeof useAcompanhamento>, "watchlist" | "alternarWatchlist" | "aviso">) {
+  const [obra, selecionar] = useState<Obra>();
+  const modal = useRef<HTMLDialogElement>(null);
+  const titulo = useRef<HTMLHeadingElement>(null);
+  const marcado = watchlist.some(item => item.id === obra?.id);
+
+  return <article className="watchlist-perfil" aria-labelledby="titulo-watchlist">
+    <h2 id="titulo-watchlist" tabIndex={-1} ref={titulo}>Watchlist</h2>
+    {watchlist.length === 0 ? <p className="vazio">Use “+ Watchlist” na ficha de um filme para guardar aqui o que quer ver depois.</p> :
+      <ul>{watchlist.map(item => <li key={item.id}>
+        <button type="button" className="item-perfil" aria-label={"Ver ficha de " + item.titulo} aria-haspopup="dialog"
+          onClick={() => { selecionar({ ...selecao.filmes.find(local => local.id === item.id), ...item }); modal.current?.showModal(); }}>
+          <Capa obra={item} /><span><b>{item.titulo}</b><small>{item.detalhe}</small></span>
+          <span className="seta-watchlist" aria-hidden="true">›</span>
+        </button>
+      </li>)}</ul>}
+    <PainelObra modal={modal} aoFechar={() => { if (!marcado) titulo.current?.focus(); selecionar(undefined); }}>{obra && <>
+      <Ficha key={obra.id} secao="filmes" obra={obra} />
+      <div className="controles"><BotaoWatchlist key={obra.id} marcado={marcado} alternar={() => alternarWatchlist(obra)} /></div>
+      {aviso && <p role="alert">{aviso}</p>}
     </>}</PainelObra>
   </article>;
 }
@@ -163,10 +188,11 @@ export function Perfil({ secao, abrirDiario }: { secao: Secao; abrirDiario: () =
         <button disabled={conta.ocupado} onClick={conta.sair}>Sair da conta</button></div>}
       {avisoPerfil && <p role="status">{avisoPerfil}</p>}
       {conta.importar && <div className="importar-perfil">
-        <p>Este navegador tem registros, listas, favoritos, progresso ou metas fora da sua conta. Itens já existentes na conta são preservados.</p>
+        <p>Este navegador tem dados fora da sua conta, como registros, favoritos e filmes na Watchlist. Itens já existentes na conta são preservados.</p>
         <div className="controles"><button disabled={conta.ocupado} onClick={conta.importar}>Importar dados deste navegador</button></div>
       </div>}
     </div>}
+    <FavoritosPerfil {...acompanhamento} secao={secao} abrirDiario={abrirDiario} />
     <dl className="estatisticas">
       <div><dt>{livros ? "Livros lidos" : "Filmes assistidos"}</dt><dd>{obras.size}</dd></div>
       <div><dt>{livros ? "Páginas marcadas" : "Minutos marcados"}</dt><dd>{unidades.toLocaleString("pt-BR")}</dd></div>
@@ -207,21 +233,15 @@ export function Perfil({ secao, abrirDiario }: { secao: Secao; abrirDiario: () =
         <div className="controles"><button onClick={abrirDiario}>Abrir diário</button></div>
       </article> : <AtividadeRecenteFilmes registros={registros} abrirDiario={abrirDiario} />}
       <div>
-        <article>
+        {!livros && <Watchlist {...acompanhamento} />}
+        {(livros || andamento.length > 0) && <article>
           <h2>{livros ? "Lendo agora" : "Assistindo agora"}</h2>
           {andamento.length === 0 && <p>Nenhuma obra em andamento.</p>}
           {andamento.slice(0, 3).map(item => <div className="item-perfil" key={item.obra.id}>
             <Capa obra={item.obra} />
             <div><b>{item.obra.titulo}</b><small>{livros ? "Página" : "Minuto"} {item.atual}{item.total ? " de " + item.total : ""}</small></div>
           </div>)}
-        </article>
-        <article>
-          <h2>Favoritos</h2>
-          {acompanhamento.favoritos.length === 0 && <p>Marque o coração de uma obra para guardá-la aqui.</p>}
-          {acompanhamento.favoritos.slice(0, 3).map(obra => <div className="item-perfil" key={obra.id}>
-            <Capa obra={obra} /><div><b>{obra.titulo}</b><small>{obra.detalhe}</small></div>
-          </div>)}
-        </article>
+        </article>}
       </div>
     </div>
   </main>;

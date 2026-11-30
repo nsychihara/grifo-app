@@ -1,13 +1,17 @@
 import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 import { NextRequest, NextResponse } from "next/server";
-import { chaveDoGrifo } from "../../chaves";
+import type { PoolClient } from "pg";
+import { chaveDoGrifo, chaveOrdemFavoritos, lerOrdemFavoritos, podeGravarFavoritos, prefixoFavoritos, prefixoOrdemFavoritos } from "../../chaves";
+import type { Secao } from "../../catalogo";
 import { banco, transacao } from "./banco";
 
 export const dynamic = "force-dynamic";
 const derivar = promisify(scrypt);
 const prazo = 30 * 86400;
+const secoesFavoritos = ["livros", "filmes"] as const;
 type Conta = {id:number; email:string};
+type Item = [string, string | null];
 
 function resposta(valor: unknown, status = 200) {
   return NextResponse.json(valor, {status, headers: {"Cache-Control":"private, no-store"}});
@@ -46,6 +50,7 @@ async function permitir(chave: string, limite: number, janela: number) {
 
 function valorValido(chave: string, valor: string) {
   if (chave.startsWith("grifo.listas.") && chave.endsWith(".nome")) return !!valor.trim() && valor.length <= 100;
+  if (chave.startsWith(prefixoOrdemFavoritos)) return lerOrdemFavoritos(valor) !== null;
   try {
     const item = JSON.parse(valor);
     if (chave.startsWith("grifo.meta.")) return Number.isSafeInteger(item) && item > 0;
@@ -62,6 +67,47 @@ function valorValido(chave: string, valor: string) {
       (item.anosConcluidos == null || Array.isArray(item.anosConcluidos) && item.anosConcluidos.every(Number.isSafeInteger));
     return true;
   } catch { return false; }
+}
+
+function salvarItens(cliente: Pick<PoolClient, "query">, conta: Conta, itens: Item[], importar: boolean) {
+  const conflito = importar ? "DO NOTHING" : "DO UPDATE SET valor=excluded.valor";
+  return cliente.query(`
+    INSERT INTO itens (conta,chave,valor)
+    SELECT $1,chave,valor FROM unnest($2::text[], $3::text[]) AS dados(chave,valor)
+    ORDER BY chave COLLATE "C"
+    ON CONFLICT (conta,chave) ${conflito}
+  `, [conta.id, itens.map(([chave]) => chave), itens.map(([,valor]) => valor)]);
+}
+
+function salvarComFavoritos(conta: Conta, itens: Item[], secoes: Secao[], importar: boolean) {
+  const prefixos = secoes.map(prefixoFavoritos);
+  return transacao(async cliente => {
+    await cliente.query("SELECT id FROM contas WHERE id=$1 FOR NO KEY UPDATE", [conta.id]);
+    const {rows} = await cliente.query<{chave:string; valor:string | null}>(`
+      SELECT chave,valor FROM itens WHERE conta=$1
+      AND EXISTS (SELECT 1 FROM unnest($2::text[]) AS p(prefixo) WHERE starts_with(chave,prefixo))
+    `, [conta.id, prefixos]);
+    const favoritos = new Map(rows.map(({chave, valor}) => [chave, valor]));
+    let permitidos = itens;
+
+    for (const secao of secoes) {
+      const prefixo = prefixoFavoritos(secao);
+      const ativos = new Set(rows.filter(({chave, valor}) => chave.startsWith(prefixo) && valor !== null).map(({chave}) => chave));
+      const mudancas = itens.filter(([chave]) => chave.startsWith(prefixo) && (!importar || !favoritos.has(chave)));
+      if (podeGravarFavoritos(ativos, mudancas)) continue;
+      if (!importar) return null;
+      permitidos = permitidos.filter(([chave]) => !chave.startsWith(prefixo) && chave !== chaveOrdemFavoritos(secao));
+    }
+
+    if (permitidos.length) await salvarItens(cliente, conta, permitidos, importar);
+    for (const [chave, valor] of permitidos) {
+      if (prefixos.some(prefixo => chave.startsWith(prefixo)) && (!importar || !favoritos.has(chave))) favoritos.set(chave, valor);
+    }
+    return {
+      favoritos: Object.fromEntries([...favoritos].filter(([, valor]) => valor !== null)),
+      favoritosNaoImportados: permitidos.length < itens.length,
+    };
+  });
 }
 
 export async function POST(req: NextRequest) {
@@ -153,19 +199,20 @@ export async function POST(req: NextRequest) {
   }
   if (acao !== "gravar" && acao !== "importar") return erro("Ação inválida.",400);
   if (!corpo.dados || Array.isArray(corpo.dados) || typeof corpo.dados !== "object") return erro("Dados inválidos.",400);
-  const itens = Object.entries(corpo.dados);
-  for (const [chave,valor] of itens) {
+  const itens: Item[] = [];
+  for (const [chave,valor] of Object.entries(corpo.dados)) {
     if (!chaveDoGrifo(chave) || chave.length > 2048 || (typeof valor !== "string" && !(acao === "gravar" && valor === null))) return erro("Item inválido.",400);
     if (typeof valor === "string" && !valorValido(chave,valor)) return erro("Item ilegível. Nenhuma alteração foi aplicada.",400);
+    itens.push([chave,typeof valor === "string" ? valor : null]);
   }
-  if (itens.length) {
-    const conflito = acao === "importar" ? "DO NOTHING" : "DO UPDATE SET valor=excluded.valor";
-    await banco().query(`
-      INSERT INTO itens (conta,chave,valor)
-      SELECT $1,chave,valor FROM unnest($2::text[], $3::text[]) AS dados(chave,valor)
-      ORDER BY chave COLLATE "C"
-      ON CONFLICT (conta,chave) ${conflito}
-    `, [conta.id, itens.map(([chave]) => chave), itens.map(([,valor]) => valor)]);
+  const importar = acao === "importar";
+  const secoes = secoesFavoritos.filter(secao => itens.some(([chave]) => chave.startsWith(prefixoFavoritos(secao))));
+  if (secoes.length) {
+    const resultado = await salvarComFavoritos(conta, itens, secoes, importar);
+    if (!resultado) return erro("Seus favoritos mudaram. Confira a lista e tente novamente.",409);
+    if (importar) return resposta({ ...await estado(conta), favoritosNaoImportados: resultado.favoritosNaoImportados });
+    return resposta({ ok:true, favoritos: resultado.favoritos });
   }
-  return acao === "importar" ? resposta(await estado(conta)) : resposta({ok:true});
+  if (itens.length) await salvarItens(banco(), conta, itens, importar);
+  return importar ? resposta(await estado(conta)) : resposta({ok:true});
 }

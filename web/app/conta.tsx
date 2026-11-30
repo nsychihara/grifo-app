@@ -59,11 +59,14 @@ export function Conta({children}: {children:ReactNode}) {
   async function executar(acao: string, campos = {}) {
     ocupar(true); avisar("");
     try {
-      await emOrdem(async () => {
+      const estado = await emOrdem(async () => {
         const estado = await requisitar({acao,conta:email,...campos});
         receber(estado);
+        return estado;
       });
-      if (acao === "importar") avisar("Dados importados. Seu diário já está na conta.");
+      if (acao === "importar") avisar(estado.favoritosNaoImportados ?
+        "Dados importados. Os favoritos das seções que ultrapassariam o limite de cinco ficaram neste navegador." :
+        "Dados importados. Seu diário já está na conta.");
       else {
         if (typeof BroadcastChannel !== "undefined") {
           const canal = new BroadcastChannel("grifo-conta"); canal.postMessage("sessao"); canal.close();

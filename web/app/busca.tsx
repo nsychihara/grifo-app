@@ -142,7 +142,7 @@ export function Busca({ secao, escolher, acao, editorial = false, incluidas = []
     <div className={editorial ? "abertura" + (buscou ? " abertura-busca" : "") : undefined}>
       <div className="abertura-texto">
         {editorial ? <h1>Seu diário de {secao}</h1> : <h2>Buscar {livro ? "um livro" : "um filme"}</h2>}
-        {editorial && !buscou && <p>{livro ? "Guarde suas leituras, acompanhe seu progresso e escreva sobre o que leu." : "Guarde os filmes que viu, acompanhe seu progresso e escreva suas críticas."}</p>}
+        {editorial && !buscou && <p>{livro ? "Guarde suas leituras, acompanhe seu progresso e escreva sobre o que leu." : "Guarde filmes para ver depois e escreva sobre os que já viu."}</p>}
         <form className="busca" role="search" aria-label="Buscar no catálogo" onSubmit={(evento: FormEvent<HTMLFormElement>) => { evento.preventDefault(); void buscar(termo); }}>
           <input type="search" aria-label="Título da obra" placeholder={livro ? "Buscar livro ou autor" : "Buscar filme"}
             maxLength={160} value={termo} onChange={evento => setTermo(evento.target.value)} />
