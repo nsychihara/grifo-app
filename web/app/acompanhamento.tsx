@@ -2,10 +2,10 @@ import { armazenamento } from "./armazenamento";
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { Capa } from "./busca";
 import type { Obra, Secao } from "./catalogo";
-import { limiteFavoritos, prefixoFavoritos } from "./chaves";
+import { limiteFavoritos, prefixoFavoritos, prefixoWatchlist } from "./chaves";
 import { nomeDeTransicao, transicao } from "./transicao";
 
-type Progresso = { obra: Obra; atual: number; total: number | null; concluido: boolean; anosConcluidos?: number[]; conclusaoSemData?: boolean };
+export type Progresso = { obra: Obra; atual: number; total: number | null; concluido: boolean; anosConcluidos?: number[]; conclusaoSemData?: boolean };
 
 export function useAcompanhamento(secao: Secao) {
   const base = "grifo.acompanhamento.v1." + secao + ".";
@@ -24,7 +24,7 @@ export function useAcompanhamento(secao: Secao) {
       const valor = armazenamento.getItem(chave);
       if (!valor) continue;
       if (chave.startsWith(prefixoFavorito)) obras.push(JSON.parse(valor));
-      if (secao === "filmes" && chave.startsWith(base + "watchlist.")) paraAssistir.push(JSON.parse(valor));
+      if (chave.startsWith(prefixoWatchlist)) paraAssistir.push(JSON.parse(valor));
       if (chave.startsWith(base + "progresso.")) andamento.push(JSON.parse(valor));
     }
     setFavoritos(obras.sort((a, b) => a.titulo.localeCompare(b.titulo, "pt-BR")));

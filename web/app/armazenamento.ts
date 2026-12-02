@@ -34,17 +34,25 @@ export const armazenamento = {
   chaves: () => conta ? Array.from(itens.keys()) : Object.keys(localStorage),
   getItem: (chave: string) => conta ? itens.get(chave) ?? null : localStorage.getItem(chave),
   async gravar(chave: string, valor: string | null) {
+    await armazenamento.gravarDados({[chave]: valor});
+  },
+  async gravarDados(dados: Record<string, string | null>) {
     const titular = conta;
+    const alteracoes = Object.entries(dados);
     if (!titular) {
-      if (valor === null) localStorage.removeItem(chave);
-      else localStorage.setItem(chave,valor);
+      for (const [chave, valor] of alteracoes) {
+        if (valor === null) localStorage.removeItem(chave);
+        else localStorage.setItem(chave, valor);
+      }
       return;
     }
     await emOrdem(async () => {
       if (titular !== conta) throw new Error("A conta mudou.");
-      await requisitar({acao:"gravar",conta:titular,dados:{[chave]:valor}});
-      if (valor === null) itens.delete(chave);
-      else itens.set(chave,valor);
+      await requisitar({acao:"gravar",conta:titular,dados});
+      for (const [chave, valor] of alteracoes) {
+        if (valor === null) itens.delete(chave);
+        else itens.set(chave, valor);
+      }
     });
   },
   async gravarFavoritos(secao: Secao, dados: Record<string, string | null>) {

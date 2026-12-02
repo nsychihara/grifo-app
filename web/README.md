@@ -8,6 +8,8 @@ Use Node.js 22.13 ou superior. Na pasta `web`, execute `npm install` e configure
 2. Use `.env.example` como referência e salve a URL em `DATABASE_URL` no arquivo `.env.local`. Na URL, troque `sslmode=require` por `sslmode=verify-full` para verificar o certificado do servidor. Mantenha a URL somente no servidor.
 3. Execute `npm run db:setup` na pasta `web` para criar as tabelas. Você também pode executar o conteúdo de [db/esquema.sql](db/esquema.sql) no **SQL Editor** do Neon.
 
+Quando o esquema mudar, execute `npm run db:setup` de novo antes de publicar o código. O script só acrescenta tabelas, colunas e índices que ainda não existem e pode ser repetido sem perder dados.
+
 ## Catálogos
 
 A busca de livros prioriza o Google Books em português. Ative a [Books API](https://console.cloud.google.com/apis/library/books.googleapis.com) em um projeto do Google Cloud, crie uma chave em [Credenciais](https://console.cloud.google.com/apis/credentials) e adicione `GOOGLE_BOOKS_API_KEY` ao arquivo `.env.local` na pasta `web`. Reinicie o servidor para carregar a chave. A Open Library atende buscas quando o Google Books estiver sem chave, falhar ou não encontrar resultados. Os livros já salvos continuam usando seus identificadores originais.
@@ -18,6 +20,10 @@ Para pesquisar no catálogo completo de filmes, preencha `TMDB_API_KEY` no `.env
 
 Como visitante, os dados ficam neste navegador. Em **Entrar ou criar conta**, cadastre um e-mail e uma senha. Após entrar, use **Importar dados deste navegador** para copiar o diário local, as listas, os favoritos, os progressos e as metas. A importação preserva a cópia local e os itens já existentes na conta. As alterações feitas durante a sessão são salvas diretamente no servidor. Entre na mesma instância do Grifo em outro navegador para acessar os dados.
 
+Ao criar a conta, a pessoa escolhe um @ único, que dá endereço ao perfil público (`/@usuario`). Contas antigas escolhem o @ ao entrar. O @ pode ser trocado uma vez a cada 30 dias. Perfis privados exigem aprovação para seguir.
+
 As contas e os diários são salvos no Postgres. Ao hospedar, selecione `web` como pasta do projeto e configure `DATABASE_URL` e `GRIFO_ORIGIN` como variáveis do servidor. Use a origem HTTPS pública do site em `GRIFO_ORIGIN`, sem barra final. As sessões expiram após 30 dias.
+
+As fotos de perfil ficam no [Vercel Blob](https://vercel.com/docs/vercel-blob) e o banco guarda só o endereço de cada uma. No painel do projeto na Vercel, abra **Storage**, crie um Blob store público e conecte-o ao projeto; a Vercel cria a variável `BLOB_READ_WRITE_TOKEN`. Copie o mesmo valor para o `.env.local` para salvar fotos ao rodar localmente. Fotos enviadas antes dessa mudança ainda estão no banco: execute `npm run db:migrar-fotos` uma vez para enviá-las ao Blob.
 
 Para gerar e iniciar a versão de produção, execute `npm run build` e depois `npm start`.

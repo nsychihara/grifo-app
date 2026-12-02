@@ -1,7 +1,8 @@
 import { armazenamento } from "./armazenamento";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Busca, Capa } from "./busca";
-import type { Obra, Secao } from "./catalogo";
+import { selecao, type Obra, type Secao } from "./catalogo";
+import { Ficha, PainelObra } from "./detalhes";
 
 type Lista = { id: string; nome: string; obras: Obra[] };
 
@@ -33,6 +34,8 @@ export function Listas({ secao }: { secao: Secao }) {
   const [aberta, abrir] = useState("");
   const [nome, setNome] = useState("");
   const [aviso, setAviso] = useState("");
+  const [obra, selecionar] = useState<Obra>();
+  const modal = useRef<HTMLDialogElement>(null);
   const lista = listas.find(item => item.id === aberta);
 
   useEffect(() => {
@@ -67,6 +70,15 @@ export function Listas({ secao }: { secao: Secao }) {
     } catch { setAviso("Não foi possível salvar a obra. Tente novamente."); }
   }
 
+  async function retirar(obra: Obra) {
+    if (!lista) return;
+    try {
+      await armazenamento.gravar(lista.id + "obra." + obra.id, null);
+      setListas(lerListas(secao));
+      setAviso("“" + obra.titulo + "” foi retirado de " + lista.nome + ".");
+    } catch { setAviso("Não foi possível retirar " + (livros ? "o livro" : "o filme") + ". Tente novamente."); }
+  }
+
   return <main className="listas">
     {lista ? <>
       <button className="voltar" onClick={() => { abrir(""); setAviso(""); }}>← {titulo}</button>
@@ -76,9 +88,17 @@ export function Listas({ secao }: { secao: Secao }) {
         <section><div className="titulo"><h2>{livros ? "Livros na estante" : "Filmes na sessão"}</h2><small>{lista.obras.length}</small></div>
           <p role="status">{aviso}</p>
           {!lista.obras.length && <div className="vazio"><p>Escolha {livros ? "um livro" : "um filme"} na busca para começar.</p></div>}
-          {lista.obras.map(obra => <article className="linha" key={obra.id}><Capa obra={obra} /><div><b>{obra.titulo}</b><small>{obra.detalhe}</small></div></article>)}
+          {lista.obras.map(obra => <article className="linha" key={obra.id}>
+            <button type="button" className="abrir-obra" aria-label={"Ver ficha de " + obra.titulo} aria-haspopup="dialog"
+              onClick={() => { selecionar({ ...selecao[secao].find(local => local.id === obra.id), ...obra }); modal.current?.showModal(); }}>
+              <Capa obra={obra} /><span><b>{obra.titulo}</b><small>{obra.detalhe}</small></span>
+            </button>
+            <div className="acoes"><button type="button" aria-label={"Retirar " + obra.titulo + " da " + tipo}
+              onClick={() => retirar(obra)}>×</button></div>
+          </article>)}
         </section>
       </div>
+      <PainelObra modal={modal} aoFechar={() => selecionar(undefined)}>{obra && <Ficha key={obra.id} obra={obra} secao={secao} />}</PainelObra>
     </> : <>
       <h1>{titulo} de <em>{secao}</em></h1>
       <div className="colunas">

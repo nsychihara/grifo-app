@@ -1,6 +1,7 @@
 import type { Secao } from "./catalogo";
 
 export const limiteFavoritos = 5;
+export const prefixoWatchlist = "grifo.acompanhamento.v1.filmes.watchlist.";
 export const prefixoOrdemFavoritos = "grifo.ordem-favoritos.v1.";
 
 export function chaveOrdemFavoritos(secao: Secao) {

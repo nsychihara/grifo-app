@@ -1,51 +1,37 @@
-import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
+import { randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
-import { NextRequest, NextResponse } from "next/server";
+import { del, put } from "@vercel/blob";
+import { NextRequest } from "next/server";
 import type { PoolClient } from "pg";
 import { chaveDoGrifo, chaveOrdemFavoritos, lerOrdemFavoritos, podeGravarFavoritos, prefixoFavoritos, prefixoOrdemFavoritos } from "../../chaves";
 import type { Secao } from "../../catalogo";
+import { normalizarUsuario, problemaNoUsuario } from "../../social";
+import { contarNovidades } from "../social/consultas";
 import { banco, transacao } from "./banco";
+import { type Conta, erro, hash, origemDe, permitir, resposta, sessao } from "./sessao";
 
 export const dynamic = "force-dynamic";
 const derivar = promisify(scrypt);
 const prazo = 30 * 86400;
+const intervaloDoUsuario = 30 * 86400000;
 const secoesFavoritos = ["livros", "filmes"] as const;
-type Conta = {id:number; email:string};
 type Item = [string, string | null];
 
-function resposta(valor: unknown, status = 200) {
-  return NextResponse.json(valor, {status, headers: {"Cache-Control":"private, no-store"}});
-}
-function erro(mensagem: string, status: number) { return resposta({erro: mensagem}, status); }
-function hash(token: string) { return createHash("sha256").update(token).digest("hex"); }
-async function sessao(req: NextRequest) {
-  const token = req.cookies.get("grifo_sessao")?.value;
-  if (!token) return;
-  const {rows} = await banco().query<Conta>(
-    "SELECT id,email FROM contas JOIN sessoes ON contas.id=sessoes.conta WHERE hash=$1 AND vence>$2",
-    [hash(token), Date.now()]);
-  return rows[0];
-}
 async function estado(conta?: Conta) {
   if (!conta) return {conta:null};
   const db = banco();
   const [itens, perfis] = await Promise.all([
     db.query<{chave:string; valor:string}>("SELECT chave,valor FROM itens WHERE conta=$1 AND valor IS NOT NULL", [conta.id]),
-    db.query("SELECT apelido,bio,foto FROM perfis LEFT JOIN fotos_perfil USING(conta) WHERE conta=$1", [conta.id]),
+    db.query("SELECT apelido,bio,foto,usuario,privado FROM perfis LEFT JOIN fotos_perfil USING(conta) WHERE conta=$1", [conta.id]),
   ]);
-  return {conta:conta.email, perfil:perfis.rows[0], dados:Object.fromEntries(itens.rows.map(l => [l.chave,l.valor]))};
+  const perfil = perfis.rows[0];
+  const novidades = perfil?.usuario ? await contarNovidades(conta.id) : 0;
+  return {conta:conta.email, perfil, novidades, dados:Object.fromEntries(itens.rows.map(l => [l.chave,l.valor]))};
 }
 export async function GET(req: NextRequest) { return resposta(await estado(await sessao(req))); }
 
-async function permitir(chave: string, limite: number, janela: number) {
-  const {rows} = await banco().query<{total:number}>(`
-    INSERT INTO tentativas (chave,janela,total) VALUES ($1,$2,1)
-    ON CONFLICT (chave) DO UPDATE SET
-      janela=GREATEST(tentativas.janela,excluded.janela),
-      total=CASE WHEN tentativas.janela < excluded.janela THEN 1 ELSE tentativas.total+1 END
-    RETURNING total
-  `, [chave, janela]);
-  return rows[0].total <= limite;
+function usuarioDuplicado(falha: unknown) {
+  return falha instanceof Error && "code" in falha && falha.code === "23505" && "constraint" in falha && falha.constraint === "perfis_usuario_key";
 }
 
 function valorValido(chave: string, valor: string) {
@@ -60,7 +46,7 @@ function valorValido(chave: string, valor: string) {
     if (!obra || typeof obra.id !== "string" || typeof obra.titulo !== "string" || typeof obra.detalhe !== "string") return false;
     if (["capa","sinopse"].some(campo => obra[campo] != null && typeof obra[campo] !== "string")) return false;
     if (registro) return chave === "grifo.diario.v1." + item.id && ["livros","filmes"].includes(item.secao) &&
-      Number.isInteger(item.nota) && item.nota >= 1 && item.nota <= 5 && typeof item.resenha === "string" &&
+      ((item.secao === "filmes" && item.nota === null) || (Number.isInteger(item.nota) && item.nota >= 1 && item.nota <= 5)) && typeof item.resenha === "string" &&
       typeof item.data === "string" && Number.isFinite(Date.parse(item.data));
     if (progresso) return typeof item.concluido === "boolean" && Number.isSafeInteger(item.atual) && item.atual >= 0 &&
       (item.total == null || Number.isSafeInteger(item.total) && item.total >= item.atual) &&
@@ -111,7 +97,7 @@ function salvarComFavoritos(conta: Conta, itens: Item[], secoes: Secao[], import
 }
 
 export async function POST(req: NextRequest) {
-  const origem = process.env.GRIFO_ORIGIN || req.nextUrl.protocol + "//" + req.headers.get("host");
+  const origem = origemDe(req);
   if (req.headers.get("origin") !== origem)
     return erro("Origem inválida.", 403);
   if (!req.headers.get("content-type")?.startsWith("application/json")) return erro("Formato inválido.", 415);
@@ -140,6 +126,9 @@ export async function POST(req: NextRequest) {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254 || typeof senha !== "string" || !senha.length || senha.length > 256)
       return erro("Confira o e-mail e a senha.",400);
     if (acao === "criar" && senha.length < 10) return erro("Use pelo menos 10 caracteres na senha.",400);
+    const usuario = normalizarUsuario(typeof corpo.usuario === "string" ? corpo.usuario : "");
+    const problema = acao === "criar" && problemaNoUsuario(usuario);
+    if (problema) return erro(problema,400);
     const db = banco();
     const janela = Math.floor(Date.now() / 600000);
     await db.query("DELETE FROM tentativas WHERE janela < $1", [janela]);
@@ -159,6 +148,7 @@ export async function POST(req: NextRequest) {
           "INSERT INTO contas (email,sal,senha) VALUES ($1,$2,$3) ON CONFLICT (email) DO NOTHING RETURNING id",
           [email, sal, derivada]);
         id = rows[0]?.id;
+        if (id !== undefined) await cliente.query("INSERT INTO perfis (conta,apelido,bio,usuario) VALUES ($1,'','',$2)", [id, usuario]);
       }
       if (id === undefined) return;
       const agora = Date.now();
@@ -167,7 +157,11 @@ export async function POST(req: NextRequest) {
       await cliente.query("INSERT INTO sessoes (hash,conta,vence) VALUES ($1,$2,$3)",
         [hash(token), id, agora + prazo * 1000]);
       return id;
+    }).catch(falha => {
+      if (usuarioDuplicado(falha)) return null;
+      throw falha;
     });
+    if (id === null) return erro("@" + usuario + " já está em uso. Escolha outro.",409);
     if (id === undefined) return erro("Não foi possível criar uma conta com este e-mail.",409);
     const res = resposta(await estado({id,email}));
     res.cookies.set("grifo_sessao",token,{httpOnly:true,sameSite:"lax",secure:origem.startsWith("https:"),path:"/",maxAge:prazo});
@@ -176,19 +170,50 @@ export async function POST(req: NextRequest) {
   const conta = await sessao(req);
   if (!conta || conta.email !== corpo.conta) return erro("A sessão mudou. Recarregue a página para continuar.",401);
   if (acao === "perfil") {
-    const { apelido, bio, foto } = corpo;
+    const { apelido, bio, foto, privado } = corpo;
     if (typeof apelido !== "string" || typeof bio !== "string" || apelido.trim().length > 40 || bio.trim().length > 200)
       return erro("Use até 40 caracteres no apelido e até 200 na bio.",400);
+    const usuario = normalizarUsuario(typeof corpo.usuario === "string" ? corpo.usuario : "");
+    const problema = problemaNoUsuario(usuario);
+    if (problema) return erro(problema,400);
+    if (privado !== undefined && typeof privado !== "boolean") return erro("Dados inválidos.",400);
+    const {rows:[atual]} = await banco().query<{usuario:string | null; usuario_alterado:string | null}>(
+      "SELECT usuario,usuario_alterado FROM perfis WHERE conta=$1", [conta.id]);
+    const trocar = !!atual?.usuario && atual.usuario !== usuario;
+    const liberado = Number(atual?.usuario_alterado ?? 0) + intervaloDoUsuario;
+    if (trocar && liberado > Date.now())
+      return erro("Você poderá trocar seu @ de novo em " + new Date(liberado).toLocaleDateString("pt-BR", {timeZone:"America/Sao_Paulo"}) + ".",400);
     if (foto !== undefined && (typeof foto !== "string" || foto.length > 400000 || !/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(foto)))
       return erro("Foto de perfil inválida.",400);
-    await transacao(async cliente => {
-      await cliente.query("INSERT INTO perfis (conta,apelido,bio) VALUES ($1,$2,$3) ON CONFLICT (conta) DO UPDATE SET apelido=excluded.apelido,bio=excluded.bio",
-        [conta.id, apelido.trim(), bio.trim()]);
-      if (foto !== undefined) {
-        await cliente.query("INSERT INTO fotos_perfil (conta,foto) VALUES ($1,$2) ON CONFLICT (conta) DO UPDATE SET foto=excluded.foto",
-          [conta.id, foto]);
+    let enviada: string | undefined;
+    if (foto !== undefined) {
+      try {
+        enviada = (await put(`fotos-perfil/${conta.id}.jpg`, Buffer.from(foto.slice(foto.indexOf(",") + 1), "base64"),
+          {access:"public", contentType:"image/jpeg", addRandomSuffix:true})).url;
+      } catch (falha) {
+        console.error("Falha ao enviar a foto de perfil:", falha instanceof Error ? falha.message : "erro desconhecido");
+        return erro("Não foi possível salvar a foto. Tente novamente.",503);
       }
+    }
+    const anterior = await transacao(async cliente => {
+      const {rows:[salvo]} = await cliente.query<{privado:boolean}>(`
+        INSERT INTO perfis (conta,apelido,bio,usuario,privado) VALUES ($1,$2,$3,$4,COALESCE($5,false))
+        ON CONFLICT (conta) DO UPDATE SET apelido=excluded.apelido,bio=excluded.bio,usuario=excluded.usuario,
+          privado=COALESCE($5,perfis.privado),usuario_alterado=CASE WHEN $6 THEN $7 ELSE perfis.usuario_alterado END
+        RETURNING privado`, [conta.id, apelido.trim(), bio.trim(), usuario, privado ?? null, trocar, Date.now()]);
+      if (!salvo.privado) await cliente.query("UPDATE seguidores SET aceito=$2 WHERE seguido=$1 AND aceito IS NULL", [conta.id, Date.now()]);
+      if (!enviada) return;
+      const {rows} = await cliente.query<{foto:string}>("SELECT foto FROM fotos_perfil WHERE conta=$1 FOR UPDATE", [conta.id]);
+      await cliente.query("INSERT INTO fotos_perfil (conta,foto) VALUES ($1,$2) ON CONFLICT (conta) DO UPDATE SET foto=excluded.foto",
+        [conta.id, enviada]);
+      return rows[0]?.foto;
+    }).catch(async falha => {
+      if (enviada) await del(enviada).catch(() => {});
+      if (usuarioDuplicado(falha)) return null;
+      throw falha;
     });
+    if (anterior === null) return erro("@" + usuario + " já está em uso. Escolha outro.",409);
+    if (anterior?.startsWith("https://")) await del(anterior).catch(() => {});
     return resposta(await estado(conta));
   }
   if (acao === "sair") {
@@ -214,5 +239,7 @@ export async function POST(req: NextRequest) {
     return resposta({ ok:true, favoritos: resultado.favoritos });
   }
   if (itens.length) await salvarItens(banco(), conta, itens, importar);
+  const apagados = itens.flatMap(([chave, valor]) => valor === null && chave.startsWith("grifo.diario.v1.") ? [chave.slice(16)] : []);
+  if (apagados.length) await banco().query("DELETE FROM curtidas WHERE autor=$1 AND registro = ANY($2)", [conta.id, apagados]);
   return importar ? resposta(await estado(conta)) : resposta({ok:true});
 }

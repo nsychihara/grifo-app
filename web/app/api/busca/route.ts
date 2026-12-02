@@ -28,7 +28,7 @@ async function buscarOpenLibrary(q: string): Promise<Obra[]> {
   return dados.docs.map((livro: Livro) => ({
     media: livro.ratings_average, id: livro.key, titulo: livro.title,
     detalhe: [livro.author_name?.join(", "), livro.first_publish_year].filter(Boolean).join(" · "),
-    capa: livro.cover_i ? `https://covers.openlibrary.org/b/id/${livro.cover_i}-M.jpg` : undefined,
+    capa: livro.cover_i ? `https://covers.openlibrary.org/b/id/${livro.cover_i}-L.jpg?default=false` : undefined,
   }));
 }
 

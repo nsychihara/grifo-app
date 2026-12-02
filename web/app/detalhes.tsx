@@ -1,7 +1,63 @@
-import { useEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
+import { useContext, useEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
+import { BotaoAssisti } from "./assisti";
 import { Capa } from "./busca";
+import { PerfilDaConta } from "./conta";
 import { criarLista, guardarNaLista, lerListas } from "./listas";
-import type { Obra, Secao } from "./catalogo";
+import { selecao, type Obra, type Secao } from "./catalogo";
+import { Avatar, Curtir } from "./pessoas";
+import { abrirPessoa, consultar, haQuanto, nomeDe, type Atividade } from "./social";
+
+// Frases sobre edição, venda ou coleção não contam a história; o resumo as pula, mas o texto completo continua disponível.
+const fraseEditorial = /\b(edição|edições|editora|coleção|projeto gráfico|relançad\w*|direitos de publicação|prefácio|posfácio|exemplares|best-?sellers?|mais vendidos?|lançamento|traduzido para)\b|https?:\/\/|\[\d+\]|^-{3,}/i;
+
+function resumirSinopse(texto: string, limite = 480) {
+  const frases = texto.trim().split(/\n+/).flatMap(paragrafo => paragrafo.replace(/([.!?…]["”»)]?)\s+/g, "$1\n").split("\n")
+    .map((frase, i) => ({ frase: frase.trim(), abreParagrafo: i === 0 }))).filter(({ frase }) => frase && !fraseEditorial.test(frase));
+  const limpo = frases.map(({ frase, abreParagrafo }, i) => (i ? abreParagrafo ? "\n" : " " : "") + frase).join("");
+  if (!limpo) return null;
+  if (limpo.length <= limite * 1.3) return limpo === texto.trim() ? null : limpo;
+  let resumo = "";
+  for (const { frase, abreParagrafo } of frases) {
+    if (resumo && abreParagrafo && resumo.length >= 200) break;
+    const proximo = resumo + (resumo ? abreParagrafo ? "\n" : " " : "") + frase;
+    if (proximo.length > limite && (resumo.length >= 250 || proximo.length > limite * 1.5)) break;
+    resumo = proximo;
+    if (resumo.length > limite) break;
+  }
+  return resumo || frases[0].frase.slice(0, frases[0].frase.lastIndexOf(" ", limite)).replace(/[,;:\s]+$/, "") + "…";
+}
+
+function Sinopse({ texto }: { texto: string }) {
+  const [inteira, mostrar] = useState(false);
+  const resumo = resumirSinopse(texto);
+  return <>
+    <p className="sinopse">{resumo && !inteira ? resumo : texto}</p>
+    {resumo && <button type="button" className="mais-sinopse" aria-expanded={inteira} onClick={() => mostrar(!inteira)}>
+      {inteira ? "Mostrar menos" : "Ler sinopse completa"}</button>}
+  </>;
+}
+
+function QuemVoceSegue({ obra }: { obra: Obra }) {
+  const usuario = useContext(PerfilDaConta)?.perfil?.usuario;
+  const [atividades, definir] = useState<Atividade[]>([]);
+  useEffect(() => {
+    if (!usuario) return;
+    let ativo = true;
+    consultar<{ atividades: Atividade[] }>({ ver: "obra", id: obra.id }).then(dados => { if (ativo) definir(dados.atividades); }).catch(() => {});
+    return () => { ativo = false; };
+  }, [obra.id, usuario]);
+  if (!atividades.length) return null;
+  return <section className="quem-segue"><h3>Quem você segue</h3>
+    <ul>{atividades.map(({ pessoa, registro, curtidas, curti }) => <li key={pessoa.usuario + registro.id}>
+      <button type="button" className="abrir-pessoa" onClick={evento => { evento.currentTarget.closest("dialog")?.close(); abrirPessoa(pessoa.usuario); }}>
+        <Avatar pessoa={pessoa} tamanho={32} />
+        <span><b>{nomeDe(pessoa)}</b><small><span className="nota-registro">{registro.nota === null ? "Assistido" : "★ " + registro.nota + "/5"}</span> · {haQuanto(registro.data)}</small></span>
+      </button>
+      {registro.resenha && <p className="resenha">{registro.resenha}</p>}
+      {registro.resenha && <Curtir autor={pessoa} registro={registro.id} curtidas={curtidas} curti={curti} />}
+    </li>)}</ul>
+  </section>;
+}
 
 function clicouNoFundo(evento: MouseEvent<HTMLDialogElement>) {
   if (evento.target !== evento.currentTarget) return false;
@@ -9,14 +65,15 @@ function clicouNoFundo(evento: MouseEvent<HTMLDialogElement>) {
   return evento.clientX < left || evento.clientX >= right || evento.clientY < top || evento.clientY >= bottom;
 }
 
-export function PainelObra({ modal, aoFechar, children }: {
+export function PainelObra({ modal, aoFechar, children, rotulo = "registrar" }: {
   modal: RefObject<HTMLDialogElement | null>;
   aoFechar: () => void;
   children: ReactNode;
+  rotulo?: string;
 }) {
   const pressionouFundo = useRef(false);
 
-  return <dialog className="detalhe-obra" ref={modal} aria-labelledby="registrar"
+  return <dialog className="detalhe-obra" ref={modal} aria-labelledby={rotulo}
     onPointerDown={evento => { pressionouFundo.current = clicouNoFundo(evento); }}
     onClick={evento => {
       if (pressionouFundo.current && clicouNoFundo(evento)) evento.currentTarget.close();
@@ -28,8 +85,8 @@ export function PainelObra({ modal, aoFechar, children }: {
   </dialog>;
 }
 
-export function Ficha({ obra, secao }: { obra: Obra; secao: Secao }) {
-  const [dados, definir] = useState<Partial<Obra> & { fonte?: string; ondeAssistir?: { tipo: string; servicos: { nome: string; logo: string }[] }[] }>({});
+export function Ficha({ obra, secao, mostrarAssisti = true }: { obra: Obra; secao: Secao; mostrarAssisti?: boolean }) {
+  const [dados, definir] = useState<Partial<Obra> & { fonte?: string; direcao?: string[]; elenco?: string[]; ondeAssistir?: { tipo: string; servicos: { nome: string; logo: string }[] }[] }>({});
   const [carregando, carregar] = useState(true);
   const autor = obra.detalhe.split(" · ")[0];
   useEffect(() => {
@@ -49,15 +106,17 @@ export function Ficha({ obra, secao }: { obra: Obra; secao: Secao }) {
     return () => controle.abort();
   }, [obra.id, obra.titulo, autor, secao]);
   const ficha = { ...obra, ...dados, capaAlternativa: dados.capaAlternativa ?? (dados.capa && dados.capa !== obra.capa ? obra.capa : obra.capaAlternativa) };
+  const sinopseDoGrifo = selecao.livros.find(local => local.id === obra.id)?.sinopse;
   const fonte = dados.media !== undefined && dados.fonte ? dados.fonte : secao === "filmes" ? "TMDB" : obra.id.startsWith("google:") ? "Google Books" : "Open Library";
   return <>
-    <div className="cabecalho-obra"><Capa key={ficha.capa} obra={ficha} validarProporcao={secao === "livros"} /><div>
+    <div className="cabecalho-obra"><Capa key={ficha.capa} obra={ficha} tamanhoLivro={secao === "livros" ? "resultado" : undefined} /><div>
       <small>{secao === "livros" ? "Livro" : "Filme"}</small><h2 id="registrar">{obra.titulo}</h2>
-      <p>{obra.detalhe}</p><small>{typeof ficha.media === "number" ?
+      <p>{[obra.detalhe, dados.direcao?.join(" e ")].filter(Boolean).join(" · ")}</p>
+      {dados.elenco?.length > 0 && <p>{dados.elenco.join(", ")}</p>}<small>{typeof ficha.media === "number" ?
         "★ " + ficha.media.toLocaleString("pt-BR", {maximumFractionDigits:1}) + " / 5 · " + fonte :
         carregando ? "Consultando nota média…" : "Nota média indisponível"}</small>
     </div></div>
-    <h3>Sinopse</h3><p className="sinopse">{(dados.fonte === "Google Books" ? dados.sinopse : undefined) || obra.sinopse || ficha.sinopse || (carregando ? "Carregando sinopse…" : "O catálogo não disponibilizou uma sinopse.")}</p>
+    <h3>Sinopse</h3><Sinopse texto={sinopseDoGrifo || (dados.fonte === "Google Books" ? dados.sinopse : undefined) || obra.sinopse || ficha.sinopse || (carregando ? "Carregando sinopse…" : "O catálogo não disponibilizou uma sinopse.")} />
     {secao === "filmes" && (carregando || dados.ondeAssistir) && <section className="onde-assistir"><h3>Onde assistir</h3>
       {carregando ? <p>Consultando streamings…</p> : dados.ondeAssistir?.length ? <div className="grupos-streaming">
         {dados.ondeAssistir.map(grupo => <div key={grupo.tipo}><small>{grupo.tipo}</small><ul>
@@ -66,6 +125,8 @@ export function Ficha({ obra, secao }: { obra: Obra; secao: Secao }) {
       </div> : <p>Não está em nenhum streaming no Brasil no momento.</p>}
       {dados.ondeAssistir && <small className="fonte-streaming">Dados de JustWatch</small>}
     </section>}
+    <QuemVoceSegue obra={obra} />
+    {secao === "filmes" && mostrarAssisti && <div className="controles"><BotaoAssisti key={obra.id} obra={obra} /></div>}
   </>;
 }
 

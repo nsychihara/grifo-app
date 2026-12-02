@@ -36,13 +36,15 @@ export async function GET(request: Request) {
     if (filme) {
       if (!process.env.TMDB_API_KEY) return Response.json({});
       const url = new URL("https://api.themoviedb.org/3/movie/" + filme[1]);
-      url.search = new URLSearchParams({ language: "pt-BR", append_to_response: "watch/providers", api_key: process.env.TMDB_API_KEY }).toString();
+      url.search = new URLSearchParams({ language: "pt-BR", append_to_response: "watch/providers,credits", api_key: process.env.TMDB_API_KEY }).toString();
       const dados = await consultar(url);
       return Response.json({
         sinopse: dados.overview || undefined,
         capa: dados.poster_path ? "https://image.tmdb.org/t/p/w500" + dados.poster_path : undefined,
         media: dados.vote_count > 0 ? dados.vote_average / 2 : undefined,
         ondeAssistir: dados["watch/providers"] ? ondeAssistir(dados["watch/providers"].results?.BR) : undefined,
+        direcao: dados.credits?.crew?.filter((pessoa: { job: string }) => pessoa.job === "Director").map((pessoa: { name: string }) => pessoa.name),
+        elenco: dados.credits?.cast?.slice(0, 2).map((pessoa: { name: string }) => pessoa.name),
       });
     }
     const registroOpenLibrary = /^(?:\/works\/)?OL\d+W$/.test(id);
@@ -76,7 +78,7 @@ export async function GET(request: Request) {
     const capa = obra?.covers?.find((n: number) => n > 0);
     return Response.json({
       sinopse: typeof obra?.description === "string" ? obra.description : obra?.description?.value,
-      capa: capa ? `https://covers.openlibrary.org/b/id/${capa}-L.jpg` : undefined,
+      capa: capa ? `https://covers.openlibrary.org/b/id/${capa}-L.jpg?default=false` : undefined,
       media: notas?.summary?.average ?? media ?? undefined,
     });
   } catch { return Response.json({}, { status: 503 }); }

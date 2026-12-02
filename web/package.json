@@ -6,9 +6,11 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "db:setup": "node --env-file-if-exists=.env.local db/configurar.mjs"
+    "db:setup": "node --env-file-if-exists=.env.local db/configurar.mjs",
+    "db:migrar-fotos": "node --env-file-if-exists=.env.local db/migrar-fotos.mjs"
   },
   "dependencies": {
+    "@vercel/blob": "^2.9.0",
     "next": "^16.0.0",
     "pg": "^8.23.1",
     "react": "^19.2.0",
@@ -20,5 +22,8 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "typescript": "^5"
+  },
+  "overrides": {
+    "zod": "^4.6.7"
   }
 }

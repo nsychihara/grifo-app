@@ -15,7 +15,7 @@ type Arrasto = {
 function destinoDoArrasto(galeria: HTMLUListElement, lugares: Lugar[], x: number, y: number) {
   const limites = galeria.getBoundingClientRect();
   if (x < limites.left || x > limites.right || y < limites.top || y > limites.bottom) return -1;
-  const horizontal = x - limites.left;
+  const horizontal = x - limites.left + galeria.scrollLeft;
   const vertical = y - limites.top;
   let destino = -1;
   let distancia = Infinity;
@@ -38,6 +38,28 @@ function reposicionar(obras: Obra[], id: string, destino: number) {
   nova.splice(origem, 1);
   nova.splice(destino, 0, obras[origem]);
   return nova;
+}
+
+function capaDoFavorito(item: Obra, secao: Secao, largura?: number) {
+  if (secao === "livros") return <Capa obra={item} tamanhoLivro="resultado" />;
+  const tamanhos = largura ? largura + "px" : "(max-width: 540px) 30vw, 132px";
+  return <span className="pelicula"><Capa obra={item} tamanhos={tamanhos} /></span>;
+}
+
+function legendaDoFavorito(item: Obra, secao: Secao) {
+  return secao === "livros" ? <span>{item.titulo}</span> : <span><b>{item.titulo}</b><small>{item.detalhe.replaceAll(" · ", "\u00a0·\u00a0")}</small></span>;
+}
+
+export function FavoritosPublicos({ favoritos, secao, abrir }: { favoritos: Obra[]; secao: Secao; abrir: (obra: Obra) => void }) {
+  return <section className="favoritos-perfil" data-secao={secao} aria-labelledby="titulo-favoritos-publicos">
+    <div className="cabecalho-favoritos"><h2 id="titulo-favoritos-publicos">Favoritos</h2></div>
+    <ul className={secao === "livros" ? "prateleira prateleira-perfil" : "galeria-favoritos"}>
+      {favoritos.map(item => <li key={item.id}>
+        <button className={secao === "livros" ? undefined : "favorito-perfil"} type="button" aria-label={"Ver ficha de " + item.titulo} aria-haspopup="dialog"
+          onClick={() => abrir(item)}>{capaDoFavorito(item, secao)}{legendaDoFavorito(item, secao)}</button>
+      </li>)}
+    </ul>
+  </section>;
 }
 
 export function FavoritosPerfil({ favoritos, favoritar, secao, abrirDiario }: Pick<ReturnType<typeof useAcompanhamento>, "favoritos" | "favoritar"> & {
@@ -201,6 +223,8 @@ export function FavoritosPerfil({ favoritos, favoritar, secao, abrirDiario }: Pi
     finally { definirSalvando(false); }
   }
 
+  const prateleira = secao === "livros";
+
   return <section className="favoritos-perfil" data-secao={secao} aria-labelledby="titulo-favoritos-perfil">
     <div className="cabecalho-favoritos">
       <h2 id="titulo-favoritos-perfil" tabIndex={-1} ref={titulo}>Favoritos</h2>
@@ -223,17 +247,16 @@ export function FavoritosPerfil({ favoritos, favoritar, secao, abrirDiario }: Pi
     {favoritos.length === 0 ? <div className="favoritos-vazios">
       <p>Use “Favoritar” na ficha {secao === "livros" ? "de um livro" : "de um filme"} para destacar a obra aqui.</p>
       <div className="controles"><button type="button" onClick={abrirDiario}>Buscar {secao}</button></div>
-    </div> : <ul className="galeria-favoritos" id="galeria-favoritos" ref={galeria} onPointerMove={deslocarArrasto}
+    </div> : <ul className={prateleira ? "prateleira prateleira-perfil" : "galeria-favoritos"} id="galeria-favoritos" ref={galeria} onPointerMove={deslocarArrasto}
       onPointerUp={soltarArrasto}
       onLostPointerCapture={evento => { if (evento.target === evento.currentTarget) cancelarArrasto(); }}
       onPointerCancel={evento => { if (arrasto.current?.ponteiro === evento.pointerId) cancelarArrasto(); }}>
       {exibidos.map((item, indice) => {
-        const capa = <Capa obra={item} validarProporcao={secao === "livros"}
-          tamanhos={secao === "filmes" ? "(max-width: 540px) 40vw, (max-width: 680px) 27vw, (max-width: 1000px) 17vw, 170px" : undefined} />;
-        const legenda = <span><b>{item.titulo}</b><small>{item.detalhe.replaceAll(" · ", "\u00a0·\u00a0")}</small></span>;
+        const capa = capaDoFavorito(item, secao);
+        const legenda = legendaDoFavorito(item, secao);
         return <li key={item.id} data-favorito={item.id} data-arrastando={previa?.id === item.id}>
           {editando ? <>
-            <div className="favorito-perfil">
+            <div className={prateleira ? "livro-ordenavel" : "favorito-perfil"}>
               <div className="capa-ordenavel" onPointerDown={evento => iniciarArrasto(evento, item.id)}
                 onDragStart={evento => evento.preventDefault()}>
                 {capa}<span className="alca-favorito" aria-hidden="true">⠿</span>
@@ -246,7 +269,7 @@ export function FavoritosPerfil({ favoritos, favoritar, secao, abrirDiario }: Pi
               <button type="button" aria-label={"Mover " + item.titulo + " para depois"} aria-disabled={salvando || !!previa || indice === exibidos.length - 1}
                 onClick={() => { if (!arrasto.current) mover(item.id, indice + 1); }}>→</button>
             </div>
-          </> : <button className="favorito-perfil" type="button" aria-label={"Ver ficha de " + item.titulo} aria-haspopup="dialog"
+          </> : <button className={prateleira ? undefined : "favorito-perfil"} type="button" aria-label={"Ver ficha de " + item.titulo} aria-haspopup="dialog"
             onClick={() => { selecionar({ ...selecao[secao].find(local => local.id === item.id), ...item }); modal.current?.showModal(); }}>
             {capa}{legenda}
           </button>}
@@ -256,7 +279,7 @@ export function FavoritosPerfil({ favoritos, favoritar, secao, abrirDiario }: Pi
     {previa && arrastado && <div className="favorito-sendo-arrastado" aria-hidden="true" style={{
       width: previa.largura,
       transform: "translate3d(" + xPrevia + "px, " + yPrevia + "px, 0)",
-    }}><Capa obra={arrastado} validarProporcao={secao === "livros"} tamanhos={secao === "filmes" ? previa.largura + "px" : undefined} /></div>}
+    }}>{capaDoFavorito(arrastado, secao, previa.largura)}</div>}
     <PainelObra modal={modal} aoFechar={() => {
       if (obra && !favoritos.some(item => item.id === obra.id)) titulo.current?.focus();
       selecionar(undefined);
