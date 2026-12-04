@@ -1,5 +1,7 @@
 # Orientações do Grifo
 
+- Antes de qualquer tarefa, leia o `CLAUDE.md` na raiz do projeto e siga o que ele diz. Ele descreve o app Android, incluindo consultar `design_handoff_repertorio/` antes de escolher cor, tamanho ou espaçamento.
+- Ao trabalhar na versão web (`web/`), leia também o `web/CLAUDE.md`. O web tem identidade visual própria e não segue o handoff de design do Android.
 - Nunca faça git commit ou git push.
 - Seja conciso e priorize informações práticas.
 - Siga o padrão do código existente. Preserve as regras do projeto e adicione comentários no código apenas quando forem necessários.

@@ -2,7 +2,8 @@ import { armazenamento } from "./armazenamento";
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { Capa } from "./busca";
 import type { Obra, Secao } from "./catalogo";
-import { limiteFavoritos, prefixoFavoritos, prefixoWatchlist } from "./chaves";
+import { limiteFavoritos, ordenarWatchlist, prefixoFavoritos, prefixoWatchlist, type ItemWatchlist } from "./chaves";
+import { Coracao } from "./icones";
 import { nomeDeTransicao, transicao } from "./transicao";
 
 export type Progresso = { obra: Obra; atual: number; total: number | null; concluido: boolean; anosConcluidos?: number[]; conclusaoSemData?: boolean };
@@ -17,7 +18,7 @@ export function useAcompanhamento(secao: Secao) {
 
   function carregar() {
     const obras: Obra[] = [];
-    const paraAssistir: Obra[] = [];
+    const paraAssistir: ItemWatchlist[] = [];
     const andamento: Progresso[] = [];
     for (const chave of armazenamento.chaves()) {
       if (!chave.startsWith(base)) continue;
@@ -28,7 +29,7 @@ export function useAcompanhamento(secao: Secao) {
       if (chave.startsWith(base + "progresso.")) andamento.push(JSON.parse(valor));
     }
     setFavoritos(obras.sort((a, b) => a.titulo.localeCompare(b.titulo, "pt-BR")));
-    setWatchlist(paraAssistir.sort((a, b) => a.titulo.localeCompare(b.titulo, "pt-BR")));
+    setWatchlist(ordenarWatchlist(paraAssistir));
     setProgressos(andamento.sort((a, b) => a.obra.titulo.localeCompare(b.obra.titulo, "pt-BR")));
   }
 
@@ -43,7 +44,7 @@ export function useAcompanhamento(secao: Secao) {
     return () => { window.removeEventListener("storage", atualizar); window.removeEventListener("grifo-atualizado", atualizar); };
   }, [base]);
 
-  async function gravar(chave: string, valor: Obra | Progresso | null) {
+  async function gravar(chave: string, valor: ItemWatchlist | Progresso | null) {
     try {
       if (valor === null) await armazenamento.gravar(base + chave, null);
       else await armazenamento.gravar(base + chave, JSON.stringify(valor));
@@ -64,7 +65,7 @@ export function useAcompanhamento(secao: Secao) {
 
   function alternarWatchlist(obra: Obra) {
     const marcado = watchlist.some(item => item.id === obra.id);
-    return gravar("watchlist." + obra.id, marcado ? null : obra);
+    return gravar("watchlist." + obra.id, marcado ? null : { ...obra, adicionadoEm: Date.now() });
   }
 
   function atualizarProgresso(item: Progresso) {
@@ -110,8 +111,9 @@ export function BotaoFavoritos({ obra, favoritos, favoritar }: {
   }
 
   return <>
-    <button type="button" aria-pressed={marcado} aria-disabled={salvando} onClick={alternar}>
-      {marcado ? "♥ Nos favoritos" : "♡ Favoritar"}
+    <button type="button" className="botao-favorito" aria-label="Favoritar" title={marcado ? "Remover dos favoritos" : "Favoritar"}
+      aria-pressed={marcado} aria-disabled={salvando} onClick={alternar}>
+      <Coracao />
     </button>
     {!escolhendo && erro && <p role="alert">{erro}</p>}
     <dialog className="escolha-favoritos" ref={modal} aria-labelledby="titulo-escolha-favoritos" aria-describedby="descricao-escolha-favoritos"

@@ -1,5 +1,5 @@
 export type Secao = "livros" | "filmes";
-export type Obra = { id: string; titulo: string; detalhe: string; capa?: string; capaAlternativa?: string; imagemDestaque?: string; sinopse?: string; media?: number };
+export type Obra = { id: string; titulo: string; detalhe: string; autores?: string[]; capa?: string; capaAlternativa?: string; imagemDestaque?: string; sinopse?: string; media?: number; lancamento?: string };
 export type Registro = { id: string; secao: Secao; obra: Obra; nota: number | null; resenha: string; data: string };
 
 const rodizioLivros: Obra[][] = [

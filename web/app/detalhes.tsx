@@ -1,6 +1,9 @@
 import { useContext, useEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
+import Link from "next/link";
 import { BotaoAssisti } from "./assisti";
+import { autorDoEndereco, autoresDaObra, enderecoDoAutor } from "./autoria";
 import { Capa } from "./busca";
+import { ComentariosResenha } from "./comentarios";
 import { PerfilDaConta } from "./conta";
 import { criarLista, guardarNaLista, lerListas } from "./listas";
 import { selecao, type Obra, type Secao } from "./catalogo";
@@ -53,8 +56,12 @@ function QuemVoceSegue({ obra }: { obra: Obra }) {
         <Avatar pessoa={pessoa} tamanho={32} />
         <span><b>{nomeDe(pessoa)}</b><small><span className="nota-registro">{registro.nota === null ? "Assistido" : "★ " + registro.nota + "/5"}</span> · {haQuanto(registro.data)}</small></span>
       </button>
-      {registro.resenha && <p className="resenha">{registro.resenha}</p>}
-      {registro.resenha && <Curtir autor={pessoa} registro={registro.id} curtidas={curtidas} curti={curti} />}
+      {registro.resenha.trim() && <>
+        <p className="resenha">{registro.resenha}</p>
+        <ComentariosResenha usuario={pessoa.usuario} registro={registro.id}>
+          <Curtir autor={pessoa} registro={registro.id} curtidas={curtidas} curti={curti} />
+        </ComentariosResenha>
+      </>}
     </li>)}</ul>
   </section>;
 }
@@ -85,10 +92,14 @@ export function PainelObra({ modal, aoFechar, children, rotulo = "registrar" }: 
   </dialog>;
 }
 
-export function Ficha({ obra, secao, mostrarAssisti = true }: { obra: Obra; secao: Secao; mostrarAssisti?: boolean }) {
+export function Ficha({ obra, secao, mostrarAssisti = true, priorizarCapa = false, acoes }: {
+  obra: Obra; secao: Secao; mostrarAssisti?: boolean; priorizarCapa?: boolean; acoes?: ReactNode;
+}) {
   const [dados, definir] = useState<Partial<Obra> & { fonte?: string; direcao?: string[]; elenco?: string[]; ondeAssistir?: { tipo: string; servicos: { nome: string; logo: string }[] }[] }>({});
   const [carregando, carregar] = useState(true);
-  const autor = obra.detalhe.split(" · ")[0];
+  const autores = secao === "livros" ? autoresDaObra(obra) : [];
+  const [credito, ano] = obra.detalhe.split(" · ");
+  const autor = autores[0] ?? credito;
   useEffect(() => {
     const controle = new AbortController();
     async function buscar() {
@@ -105,13 +116,28 @@ export function Ficha({ obra, secao, mostrarAssisti = true }: { obra: Obra; seca
     buscar();
     return () => controle.abort();
   }, [obra.id, obra.titulo, autor, secao]);
-  const ficha = { ...obra, ...dados, capaAlternativa: dados.capaAlternativa ?? (dados.capa && dados.capa !== obra.capa ? obra.capa : obra.capaAlternativa) };
+  const capaPrincipal = priorizarCapa ? obra.capa : undefined;
+  const capaAlternativa = capaPrincipal
+    ? [obra.capaAlternativa, dados.capa, dados.capaAlternativa].find(capa => capa && capa !== capaPrincipal)
+    : dados.capaAlternativa ?? (dados.capa && dados.capa !== obra.capa ? obra.capa : obra.capaAlternativa);
+  const ficha = { ...obra, ...dados, capa: capaPrincipal ?? dados.capa ?? obra.capa, capaAlternativa };
   const sinopseDoGrifo = selecao.livros.find(local => local.id === obra.id)?.sinopse;
   const fonte = dados.media !== undefined && dados.fonte ? dados.fonte : secao === "filmes" ? "TMDB" : obra.id.startsWith("google:") ? "Google Books" : "Open Library";
+  const exibirAssisti = secao === "filmes" && mostrarAssisti;
   return <>
     <div className="cabecalho-obra"><Capa key={ficha.capa} obra={ficha} tamanhoLivro={secao === "livros" ? "resultado" : undefined} /><div>
       <small>{secao === "livros" ? "Livro" : "Filme"}</small><h2 id="registrar">{obra.titulo}</h2>
-      <p>{[obra.detalhe, dados.direcao?.join(" e ")].filter(Boolean).join(" · ")}</p>
+      {autores.length ? <p className="autores-da-obra">{autores.map((nome, indice) => {
+        const endereco = enderecoDoAutor(nome);
+        return <span key={nome}>{indice > 0 && ", "}<Link href={endereco} prefetch={false} onClick={evento => {
+          if (evento.button !== 0 || evento.metaKey || evento.ctrlKey || evento.shiftKey || evento.altKey) return;
+          evento.preventDefault();
+          evento.currentTarget.closest("dialog")?.close();
+          if (autorDoEndereco(location.pathname) === nome) return;
+          history.pushState({ grifoVoltarDoAutor: true }, "", endereco);
+          window.scrollTo(0, 0);
+        }}>{nome}</Link></span>;
+      })}{ano && " · " + ano}</p> : <p>{[obra.detalhe, dados.direcao?.join(" e ")].filter(Boolean).join(" · ")}</p>}
       {dados.elenco?.length > 0 && <p>{dados.elenco.join(", ")}</p>}<small>{typeof ficha.media === "number" ?
         "★ " + ficha.media.toLocaleString("pt-BR", {maximumFractionDigits:1}) + " / 5 · " + fonte :
         carregando ? "Consultando nota média…" : "Nota média indisponível"}</small>
@@ -126,7 +152,10 @@ export function Ficha({ obra, secao, mostrarAssisti = true }: { obra: Obra; seca
       {dados.ondeAssistir && <small className="fonte-streaming">Dados de JustWatch</small>}
     </section>}
     <QuemVoceSegue obra={obra} />
-    {secao === "filmes" && mostrarAssisti && <div className="controles"><BotaoAssisti key={obra.id} obra={obra} /></div>}
+    {(exibirAssisti || acoes) && <div className="controles">
+      {exibirAssisti && <BotaoAssisti key={obra.id} obra={obra} />}
+      {acoes}
+    </div>}
   </>;
 }
 

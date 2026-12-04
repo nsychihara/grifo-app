@@ -5,7 +5,7 @@ import { Ficha, PainelObra } from "./detalhes";
 import { CartaoAtividade, PessoaLinha } from "./pessoas";
 import { consultar, type Atividade, type Pessoa } from "./social";
 
-type Feed = { seguindo: Atividade[]; comunidade: Atividade[]; novos: Pessoa[] };
+type Feed = { seguindo: Atividade[]; comunidade: Atividade[] };
 
 export function Comunidade({ secao }: { secao: Secao }) {
   const conta = useContext(PerfilDaConta);
@@ -58,27 +58,20 @@ export function Comunidade({ secao }: { secao: Secao }) {
       {busca.pessoas.length ? <ul className="pessoas">{busca.pessoas.map(pessoa => <PessoaLinha key={pessoa.usuario} pessoa={pessoa} />)}</ul> :
         <p className="vazio">Ninguém encontrado com “{busca.termo}”.</p>}
     </section>}
-    <div className="colunas comunidade-colunas">
-      <section className="feed-comunidade" aria-labelledby="titulo-seguindo">
-        <h2 id="titulo-seguindo">De quem você segue</h2>
-        {!conta ? <div className="vazio"><p>Entre na sua conta para seguir pessoas e acompanhar o que elas andam {livros ? "lendo" : "assistindo"}.</p>
-          <div className="controles"><button type="button" onClick={() => { window.scrollTo({ top: 0, behavior: "smooth" }); window.dispatchEvent(new Event("grifo-entrar")); }}>Entrar ou criar conta</button></div></div>
-          : !feed ? !aviso && <p>Carregando…</p>
-          : !feed.seguindo.length ? <p className="vazio">Quando quem você segue registrar {livros ? "livros" : "filmes"}, aparece aqui. Encontre gente nova em Novos no Grifo.</p>
-          : <ol className="feed">{feed.seguindo.map(atividade => <li key={atividade.pessoa.usuario + atividade.registro.id}>
-            <CartaoAtividade atividade={atividade} abrirObra={abrirObra} /></li>)}</ol>}
-        {!!feed?.comunidade.length && <>
-          <h2 className="titulo-agora">Agora na comunidade</h2>
-          <ol className="feed">{feed.comunidade.map(atividade => <li key={atividade.pessoa.usuario + atividade.registro.id}>
-            <CartaoAtividade atividade={atividade} abrirObra={abrirObra} /></li>)}</ol>
-        </>}
-      </section>
-      <aside className="novos-grifo" aria-labelledby="titulo-novos">
-        <h2 id="titulo-novos">Novos no Grifo</h2>
-        {!feed ? null : feed.novos.length ? <ul className="pessoas">{feed.novos.map(pessoa => <PessoaLinha key={pessoa.usuario} pessoa={pessoa} />)}</ul> :
-          <p className="vazio">Ainda não há outros perfis por aqui. Convide alguém pelo link do seu perfil.</p>}
-      </aside>
-    </div>
+    <section className="feed-comunidade" aria-labelledby="titulo-seguindo">
+      <h2 id="titulo-seguindo">De quem você segue</h2>
+      {!conta ? <div className="vazio"><p>Entre na sua conta para seguir pessoas e acompanhar o que elas andam {livros ? "lendo" : "assistindo"}.</p>
+        <div className="controles"><button type="button" onClick={() => { window.scrollTo({ top: 0, behavior: "smooth" }); window.dispatchEvent(new Event("grifo-entrar")); }}>Entrar ou criar conta</button></div></div>
+        : !feed ? !aviso && <p>Carregando…</p>
+        : !feed.seguindo.length ? <p className="vazio">Quando quem você segue registrar {livros ? "livros" : "filmes"}, aparece aqui.</p>
+        : <ol className="feed">{feed.seguindo.map(atividade => <li key={atividade.pessoa.usuario + atividade.registro.id}>
+          <CartaoAtividade atividade={atividade} abrirObra={abrirObra} /></li>)}</ol>}
+      {!!feed?.comunidade.length && <>
+        <h2 className="titulo-agora">Agora na comunidade</h2>
+        <ol className="feed">{feed.comunidade.map(atividade => <li key={atividade.pessoa.usuario + atividade.registro.id}>
+          <CartaoAtividade atividade={atividade} abrirObra={abrirObra} /></li>)}</ol>
+      </>}
+    </section>
     <PainelObra modal={modal} aoFechar={() => selecionar(undefined)}>{obra && <Ficha key={obra.id} obra={obra} secao={secao} />}</PainelObra>
   </main>;
 }

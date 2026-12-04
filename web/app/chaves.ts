@@ -1,8 +1,20 @@
-import type { Secao } from "./catalogo";
+import type { Obra, Registro, Secao } from "./catalogo";
 
 export const limiteFavoritos = 5;
 export const prefixoWatchlist = "grifo.acompanhamento.v1.filmes.watchlist.";
+export const prefixoAssistidos = "grifo.acompanhamento.v1.filmes.assistido.";
 export const prefixoOrdemFavoritos = "grifo.ordem-favoritos.v1.";
+
+export function marcacaoAntiga(registro: Registro) {
+  return registro.secao === "filmes" && registro.id.startsWith("visto-") && registro.nota === null && !registro.resenha.trim();
+}
+
+export type ItemWatchlist = Obra & { adicionadoEm?: number };
+
+export function ordenarWatchlist(itens: ItemWatchlist[]) {
+  return itens.sort((a, b) => (b.adicionadoEm ?? 0) - (a.adicionadoEm ?? 0) || a.titulo.localeCompare(b.titulo, "pt-BR"))
+    .map(({ adicionadoEm: _adicionadoEm, ...obra }) => obra);
+}
 
 export function chaveOrdemFavoritos(secao: Secao) {
   return prefixoOrdemFavoritos + secao;
@@ -29,5 +41,5 @@ export function podeGravarFavoritos(atuais: ReadonlySet<string>, alteracoes: [st
 }
 
 export function chaveDoGrifo(chave: string) {
-  return /^grifo\.(diario\.v1\.[\w-]+|listas\.v1\.(livros|filmes)\.[\w-]+\.(nome|obra\..+)|acompanhamento\.v1\.((livros|filmes)\.(favorito|progresso)|filmes\.watchlist)\..+|meta\.v1\.(livros|filmes)\.\d{4}|ordem-favoritos\.v1\.(livros|filmes))$/.test(chave);
+  return /^grifo\.(diario\.v1\.[\w-]+|listas\.v1\.(livros|filmes)\.[\w-]+\.(nome|obra\..+)|acompanhamento\.v1\.((livros|filmes)\.(favorito|progresso)|filmes\.(watchlist|assistido))\..+|meta\.v1\.(livros|filmes)\.\d{4}|ordem-favoritos\.v1\.(livros|filmes))$/.test(chave);
 }

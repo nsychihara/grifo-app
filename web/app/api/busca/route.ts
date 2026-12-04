@@ -1,9 +1,10 @@
 import { consultarTmdb, mapearFilme, type Filme } from "../tmdb";
-import { buscarGoogleBooks } from "../google-books";
+import { buscarGoogleBooks, type EdicaoExterna, isbnBrasileiro } from "../google-books";
 import { alternativas, normalizar, relevancia } from "./relevancia";
 import { type Obra, selecao } from "../../catalogo";
 
-type Livro = { key: string; title: string; author_name?: string[]; first_publish_year?: number; cover_i?: number; ratings_average?: number };
+type Livro = { key: string; title: string; author_name?: string[]; first_publish_year?: number; cover_i?: number; ratings_average?: number;
+  editions?: { docs?: { title?: string; cover_i?: number; isbn?: string[] }[] } };
 
 
 async function consultar(url: URL) {
@@ -26,15 +27,32 @@ async function buscarOpenLibrary(q: string): Promise<Obra[]> {
   url.search = new URLSearchParams({ q, lang: "pt", limit: "15", fields: "key,title,author_name,first_publish_year,cover_i,ratings_average" }).toString();
   const dados = await consultar(url);
   return dados.docs.map((livro: Livro) => ({
-    media: livro.ratings_average, id: livro.key, titulo: livro.title,
+    media: livro.ratings_average, id: livro.key, titulo: livro.title, autores: livro.author_name,
     detalhe: [livro.author_name?.join(", "), livro.first_publish_year].filter(Boolean).join(" · "),
     capa: livro.cover_i ? `https://covers.openlibrary.org/b/id/${livro.cover_i}-L.jpg?default=false` : undefined,
   }));
 }
 
+async function edicoesDaOpenLibrary(q: string): Promise<EdicaoExterna[]> {
+  const url = new URL("https://openlibrary.org/search.json");
+  url.search = new URLSearchParams({ q, lang: "pt", limit: "5",
+    fields: "key,title,author_name,first_publish_year,editions,editions.key,editions.title,editions.cover_i,editions.isbn" }).toString();
+  const resposta = await fetch(url, { signal: AbortSignal.timeout(2500), next: { revalidate: 900 } });
+  if (!resposta.ok) return [];
+  return (await resposta.json()).docs.map((livro: Livro) => {
+    const edicao = livro.editions?.docs?.[0];
+    return {
+      titulos: [livro.title, edicao?.title].filter(Boolean), autores: livro.author_name ?? [], ano: livro.first_publish_year,
+      capa: edicao?.cover_i ? `https://covers.openlibrary.org/b/id/${edicao.cover_i}-L.jpg?default=false` : undefined,
+      brasileira: edicao?.isbn?.some(isbn => isbnBrasileiro(isbn)) ?? false,
+    };
+  });
+}
+
 async function livros(q: string): Promise<Obra[]> {
+  const externas = edicoesDaOpenLibrary(q).catch(() => []);
   try {
-    const obras = await buscarGoogleBooks(q);
+    const obras = await buscarGoogleBooks(q, externas);
     if (obras.length) return obras;
   } catch (erro) {
     console.warn("Falha na busca do Google Books:", erro instanceof Error ? erro.message : "erro desconhecido");

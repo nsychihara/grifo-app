@@ -16,8 +16,8 @@ export async function requisitar(corpo?: object) {
   const resposta = await fetch("/api/conta", corpo ? {
     method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(corpo),
   } : {cache:"no-store"});
-  const dados = await resposta.json();
-  if (!resposta.ok) throw new Error(dados.erro || "Não foi possível acessar a conta.");
+  const dados = await resposta.json().catch(() => null);
+  if (!resposta.ok || !dados || typeof dados !== "object") throw new Error(dados?.erro || "Não foi possível acessar a conta. Tente novamente.");
   return dados;
 }
 

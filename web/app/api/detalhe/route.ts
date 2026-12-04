@@ -31,7 +31,7 @@ export async function GET(request: Request) {
   try {
     if (google) {
       const obra = await detalharGoogleBooks(google[1]);
-      return Response.json({ capa: obra?.capa, sinopse: obra?.sinopse, media: obra?.media });
+      return Response.json({ capaAlternativa: obra?.capa, sinopse: obra?.sinopse, media: obra?.media });
     }
     if (filme) {
       if (!process.env.TMDB_API_KEY) return Response.json({});
@@ -50,9 +50,10 @@ export async function GET(request: Request) {
     const registroOpenLibrary = /^(?:\/works\/)?OL\d+W$/.test(id);
     const titulo = local?.titulo ?? parametros.get("titulo");
     const autor = local?.detalhe.split(" · ")[0] ?? parametros.get("autor");
+    let volume: Awaited<ReturnType<typeof encontrarLivroNoGoogle>>;
     if ((local || registroOpenLibrary) && titulo && autor && titulo.length <= 250 && autor.length <= 250) {
-      const volume = await encontrarLivroNoGoogle(titulo, autor).catch(() => undefined);
-      if (volume?.capa || volume?.sinopse || volume?.media !== undefined) {
+      volume = await encontrarLivroNoGoogle(titulo, autor).catch(() => undefined);
+      if (volume?.sinopse || (local && (volume?.capa || volume?.media !== undefined))) {
         return Response.json({
           capa: volume.capa, capaAlternativa: local?.capa, sinopse: volume.sinopse,
           media: volume.media, fonte: "Google Books",
@@ -78,8 +79,9 @@ export async function GET(request: Request) {
     const capa = obra?.covers?.find((n: number) => n > 0);
     return Response.json({
       sinopse: typeof obra?.description === "string" ? obra.description : obra?.description?.value,
-      capa: capa ? `https://covers.openlibrary.org/b/id/${capa}-L.jpg?default=false` : undefined,
-      media: notas?.summary?.average ?? media ?? undefined,
+      capa: volume?.capa ?? (capa ? `https://covers.openlibrary.org/b/id/${capa}-L.jpg?default=false` : undefined),
+      media: volume?.media ?? notas?.summary?.average ?? media ?? undefined,
+      fonte: volume?.media !== undefined ? "Google Books" : undefined,
     });
   } catch { return Response.json({}, { status: 503 }); }
 }

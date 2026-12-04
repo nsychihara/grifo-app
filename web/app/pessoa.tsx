@@ -1,14 +1,18 @@
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { Capa } from "./busca";
 import { selecao, type Obra, type Secao } from "./catalogo";
+import { ComentariosResenha } from "./comentarios";
+import { PerfilDaConta } from "./conta";
 import { Ficha, PainelObra } from "./detalhes";
 import { FavoritosPublicos } from "./favoritos-perfil";
+import { LinkAssistidos } from "./lista-assistidos";
 import { Avatar, BotaoSeguir, Curtir, ListaPessoas } from "./pessoas";
 import { resumir } from "./registros";
 import { compartilhar, consultar, nomeDe, type PerfilPublico } from "./social";
 
 export function PerfilPessoa({ usuario, secao, abrirMeuPerfil }: { usuario: string; secao: Secao; abrirMeuPerfil: () => void }) {
   const livros = secao === "livros";
+  const proprio = useContext(PerfilDaConta)?.perfil?.usuario === usuario;
   const ano = new Date().getFullYear();
   const [dados, definir] = useState<PerfilPublico>();
   const [aviso, avisar] = useState("");
@@ -29,14 +33,19 @@ export function PerfilPessoa({ usuario, secao, abrirMeuPerfil }: { usuario: stri
     }
     carregar();
     window.addEventListener("grifo-social", carregar);
-    return () => { ativo = false; window.removeEventListener("grifo-social", carregar); };
-  }, [usuario, secao, ano]);
+    if (proprio) window.addEventListener("grifo-atualizado", carregar);
+    return () => {
+      ativo = false;
+      window.removeEventListener("grifo-social", carregar);
+      window.removeEventListener("grifo-atualizado", carregar);
+    };
+  }, [usuario, secao, ano, proprio]);
 
   if (!dados) return <main className="pagina-pessoa"><p role="status">{aviso || "Carregando perfil…"}</p></main>;
 
   const { pessoa } = dados;
   const nome = nomeDe(pessoa);
-  const resumo = resumir(dados.registros, dados.progressos, ano);
+  const resumo = resumir(dados.registros, dados.progressos, ano, dados.assistidos);
   const andamento = dados.progressos.filter(item => !item.concluido);
   const registros = todos ? dados.registros : dados.registros.slice(0, 8);
   function abrirObra(item: Obra) {
@@ -69,7 +78,7 @@ export function PerfilPessoa({ usuario, secao, abrirMeuPerfil }: { usuario: stri
     </div> : <>
       {!!dados.favoritos.length && <FavoritosPublicos favoritos={dados.favoritos} secao={secao} abrir={abrirObra} />}
       <dl className="estatisticas">
-        <div><dt>{livros ? "Livros lidos" : "Filmes assistidos"}</dt><dd>{resumo.concluidas}</dd></div>
+        <div><dt>{livros ? "Livros lidos" : <LinkAssistidos usuario={pessoa.usuario} />}</dt><dd>{resumo.concluidas}</dd></div>
         <div><dt>{livros ? "Páginas marcadas" : "Minutos marcados"}</dt><dd>{resumo.unidades.toLocaleString("pt-BR")}</dd></div>
         <div><dt>Resenhas</dt><dd>{resumo.resenhas}</dd></div>
         <div><dt>Nota média</dt><dd>{resumo.media ? resumo.media + " / 5" : "—"}</dd></div>
@@ -85,9 +94,13 @@ export function PerfilPessoa({ usuario, secao, abrirMeuPerfil }: { usuario: stri
               <b><button type="button" className="titulo-obra" onClick={() => abrirObra(registro.obra)}>{registro.obra.titulo}</button></b>
               <small className="dados-registro"><time dateTime={registro.data}>{new Date(registro.data).toLocaleDateString("pt-BR")}</time>
                 <span className="nota-registro">{registro.nota === null ? "Assistido" : "★ " + registro.nota + "/5"}</span></small>
-              {registro.resenha && <p className="resenha">{registro.resenha}</p>}
-              {registro.resenha && <Curtir autor={pessoa} registro={registro.id} curtidas={registro.curtidas} curti={registro.curti} />}
+              {registro.resenha.trim() && <p className="resenha">{registro.resenha}</p>}
             </div>
+            {registro.resenha.trim() && <div className="interacoes-resenha">
+              <ComentariosResenha usuario={pessoa.usuario} registro={registro.id}>
+                <Curtir autor={pessoa} registro={registro.id} curtidas={registro.curtidas} curti={registro.curti} />
+              </ComentariosResenha>
+            </div>}
           </li>)}</ol>
           {dados.registros.length > registros.length && <div className="controles">
             <button type="button" onClick={() => mostrarTodos(true)}>Ver os {dados.registros.length} registros</button></div>}

@@ -31,14 +31,15 @@ function ajustarCapaDoGoogle(capa: string | undefined, tamanho: TamanhoLivro | u
   return url.href;
 }
 
-export function Capa({ obra, tamanhoLivro, tamanhos, validarProporcao = Boolean(tamanhoLivro) }: {
-  obra: Obra; tamanhoLivro?: TamanhoLivro; tamanhos?: string; validarProporcao?: boolean;
+export function Capa({ obra, tamanhoLivro, tamanhos, carregamento, validarProporcao = Boolean(tamanhoLivro) }: {
+  obra: Obra; tamanhoLivro?: TamanhoLivro; tamanhos?: string; carregamento?: "eager" | "lazy"; validarProporcao?: boolean;
 }) {
   const [carregada, setCarregada] = useState<string>();
   const [capasComErro, setCapasComErro] = useState<string[]>([]);
   const fontes = [ajustarCapaDoGoogle(obra.capa, tamanhoLivro), obra.capa,
     ajustarCapaDoGoogle(obra.capaAlternativa, tamanhoLivro), obra.capaAlternativa];
   const capa = fontes.find(endereco => endereco && !capasComErro.includes(endereco));
+  const imagem = useRef<HTMLImageElement>(null);
 
   function rejeitarCapa() {
     if (!capa) return;
@@ -46,8 +47,21 @@ export function Capa({ obra, tamanhoLivro, tamanhos, validarProporcao = Boolean(
     setCapasComErro(erros => [...erros, capa]);
   }
 
+  useEffect(() => {
+    const elemento = imagem.current;
+    if (!elemento || elemento.complete) return;
+    let espera: number | undefined;
+    const observador = new IntersectionObserver(([entrada]) => {
+      if (!entrada?.isIntersecting) return;
+      observador.disconnect();
+      espera = window.setTimeout(() => { if (!elemento.complete) rejeitarCapa(); }, 8000);
+    }, { rootMargin: "200px" });
+    observador.observe(elemento);
+    return () => { observador.disconnect(); clearTimeout(espera); };
+  }, [capa]);
+
   return <span className={tamanhoLivro ? "capa capa-livro" : "capa"} aria-hidden="true"><i>{obra.titulo[0]?.toLocaleUpperCase("pt-BR")}</i>
-    {capa && <img key={capa} src={capa} alt="" decoding="async" srcSet={tamanhos && fontesDoCartaz(capa)} sizes={tamanhos} data-carregada={carregada === capa}
+    {capa && <img key={capa} ref={imagem} src={capa} alt="" decoding="async" loading={carregamento} srcSet={tamanhos && fontesDoCartaz(capa)} sizes={tamanhos} data-carregada={carregada === capa}
       onLoad={({ currentTarget }) => {
         const { naturalWidth, naturalHeight } = currentTarget;
         if (validarProporcao && (naturalWidth <= 1 || naturalHeight <= 1 || naturalWidth > 2 * naturalHeight)) {
@@ -137,7 +151,7 @@ export function Busca({ secao, escolher, acao, editorial = false, incluidas = []
           {typeof obra.media === "number" && <small className="nota-obra">★ {obra.media.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}</small>}</span>
         <span className="mais" aria-hidden="true">{incluida ? "✓" : "＋"}</span>
       </button>;
-      return editorial && !livro && buscou ? <div key={obra.id} className="cartao-filme">{cartao}<BotaoAssisti obra={obra} compacto /></div> : cartao;
+      return editorial && !livro && buscou ? <div key={obra.id} className="cartao-filme">{cartao}<BotaoAssisti obra={obra} /></div> : cartao;
     })}</div>;
   }
 

@@ -3,10 +3,10 @@ import { promisify } from "node:util";
 import { del, put } from "@vercel/blob";
 import { NextRequest } from "next/server";
 import type { PoolClient } from "pg";
-import { chaveDoGrifo, chaveOrdemFavoritos, lerOrdemFavoritos, podeGravarFavoritos, prefixoFavoritos, prefixoOrdemFavoritos } from "../../chaves";
+import { chaveDoGrifo, chaveOrdemFavoritos, lerOrdemFavoritos, podeGravarFavoritos, prefixoAssistidos, prefixoFavoritos, prefixoOrdemFavoritos, prefixoWatchlist } from "../../chaves";
 import type { Secao } from "../../catalogo";
 import { normalizarUsuario, problemaNoUsuario } from "../../social";
-import { contarNovidades } from "../social/consultas";
+import { contarNovidades, prefixoRegistro } from "../social/consultas";
 import { banco, transacao } from "./banco";
 import { type Conta, erro, hash, origemDe, permitir, resposta, sessao } from "./sessao";
 
@@ -44,28 +44,40 @@ function valorValido(chave: string, valor: string) {
     const progresso = chave.startsWith("grifo.acompanhamento.") && chave.includes(".progresso.");
     const obra = registro || progresso ? item.obra : item;
     if (!obra || typeof obra.id !== "string" || typeof obra.titulo !== "string" || typeof obra.detalhe !== "string") return false;
+    if (obra.autores != null && (!Array.isArray(obra.autores) || obra.autores.some((autor: unknown) => typeof autor !== "string"))) return false;
     if (["capa","sinopse"].some(campo => obra[campo] != null && typeof obra[campo] !== "string")) return false;
+    if (obra.lancamento != null && (typeof obra.lancamento !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(obra.lancamento))) return false;
     if (registro) return chave === "grifo.diario.v1." + item.id && ["livros","filmes"].includes(item.secao) &&
       ((item.secao === "filmes" && item.nota === null) || (Number.isInteger(item.nota) && item.nota >= 1 && item.nota <= 5)) && typeof item.resenha === "string" &&
       typeof item.data === "string" && Number.isFinite(Date.parse(item.data));
     if (progresso) return typeof item.concluido === "boolean" && Number.isSafeInteger(item.atual) && item.atual >= 0 &&
       (item.total == null || Number.isSafeInteger(item.total) && item.total >= item.atual) &&
       (item.anosConcluidos == null || Array.isArray(item.anosConcluidos) && item.anosConcluidos.every(Number.isSafeInteger));
+    if (chave.startsWith(prefixoWatchlist) && item.adicionadoEm !== undefined)
+      return Number.isSafeInteger(item.adicionadoEm) && item.adicionadoEm > 0;
+    if (chave.startsWith(prefixoAssistidos)) return chave === prefixoAssistidos + obra.id;
     return true;
   } catch { return false; }
 }
 
-function salvarItens(cliente: Pick<PoolClient, "query">, conta: Conta, itens: Item[], importar: boolean) {
+async function salvarItens(cliente: Pick<PoolClient, "query">, conta: Conta, itens: Item[], importar: boolean, apagados: string[]) {
   const conflito = importar ? "DO NOTHING" : "DO UPDATE SET valor=excluded.valor";
-  return cliente.query(`
+  await cliente.query(`
     INSERT INTO itens (conta,chave,valor)
     SELECT $1,chave,valor FROM unnest($2::text[], $3::text[]) AS dados(chave,valor)
     ORDER BY chave COLLATE "C"
     ON CONFLICT (conta,chave) ${conflito}
   `, [conta.id, itens.map(([chave]) => chave), itens.map(([,valor]) => valor)]);
+  if (apagados.length) {
+    const {rows: [tabelas]} = await cliente.query<{comentarios:boolean}>(`
+      WITH curtidas_apagadas AS (DELETE FROM curtidas WHERE autor=$1 AND registro=ANY($2))
+      SELECT to_regclass('comentarios') IS NOT NULL AS comentarios
+    `, [conta.id, apagados]);
+    if (tabelas.comentarios) await cliente.query("DELETE FROM comentarios WHERE autor=$1 AND registro=ANY($2)", [conta.id, apagados]);
+  }
 }
 
-function salvarComFavoritos(conta: Conta, itens: Item[], secoes: Secao[], importar: boolean) {
+function salvarComFavoritos(conta: Conta, itens: Item[], secoes: Secao[], importar: boolean, apagados: string[]) {
   const prefixos = secoes.map(prefixoFavoritos);
   return transacao(async cliente => {
     await cliente.query("SELECT id FROM contas WHERE id=$1 FOR NO KEY UPDATE", [conta.id]);
@@ -85,7 +97,7 @@ function salvarComFavoritos(conta: Conta, itens: Item[], secoes: Secao[], import
       permitidos = permitidos.filter(([chave]) => !chave.startsWith(prefixo) && chave !== chaveOrdemFavoritos(secao));
     }
 
-    if (permitidos.length) await salvarItens(cliente, conta, permitidos, importar);
+    if (permitidos.length) await salvarItens(cliente, conta, permitidos, importar, apagados);
     for (const [chave, valor] of permitidos) {
       if (prefixos.some(prefixo => chave.startsWith(prefixo)) && (!importar || !favoritos.has(chave))) favoritos.set(chave, valor);
     }
@@ -231,15 +243,15 @@ export async function POST(req: NextRequest) {
     itens.push([chave,typeof valor === "string" ? valor : null]);
   }
   const importar = acao === "importar";
+  const apagados = itens.flatMap(([chave, valor]) => valor === null && chave.startsWith(prefixoRegistro) ? [chave.slice(prefixoRegistro.length)] : []);
   const secoes = secoesFavoritos.filter(secao => itens.some(([chave]) => chave.startsWith(prefixoFavoritos(secao))));
   if (secoes.length) {
-    const resultado = await salvarComFavoritos(conta, itens, secoes, importar);
+    const resultado = await salvarComFavoritos(conta, itens, secoes, importar, apagados);
     if (!resultado) return erro("Seus favoritos mudaram. Confira a lista e tente novamente.",409);
     if (importar) return resposta({ ...await estado(conta), favoritosNaoImportados: resultado.favoritosNaoImportados });
     return resposta({ ok:true, favoritos: resultado.favoritos });
   }
-  if (itens.length) await salvarItens(banco(), conta, itens, importar);
-  const apagados = itens.flatMap(([chave, valor]) => valor === null && chave.startsWith("grifo.diario.v1.") ? [chave.slice(16)] : []);
-  if (apagados.length) await banco().query("DELETE FROM curtidas WHERE autor=$1 AND registro = ANY($2)", [conta.id, apagados]);
+  if (apagados.length) await transacao(cliente => salvarItens(cliente, conta, itens, importar, apagados));
+  else if (itens.length) await salvarItens(banco(), conta, itens, importar, apagados);
   return importar ? resposta(await estado(conta)) : resposta({ok:true});
 }

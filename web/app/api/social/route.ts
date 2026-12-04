@@ -1,15 +1,18 @@
 import { NextRequest } from "next/server";
-import { chaveOrdemFavoritos, lerOrdemFavoritos, prefixoFavoritos, prefixoWatchlist } from "../../chaves";
+import { chaveOrdemFavoritos, lerOrdemFavoritos, marcacaoAntiga, ordenarWatchlist, prefixoAssistidos, prefixoFavoritos, prefixoWatchlist, type ItemWatchlist } from "../../chaves";
 import type { Obra, Registro, Secao } from "../../catalogo";
-import { normalizarUsuario, problemaNoUsuario } from "../../social";
+import { limiteComentario, normalizarUsuario, problemaNoUsuario } from "../../social";
 import { banco } from "../conta/banco";
 import { erro, origemDe, permitir, resposta, sessao } from "../conta/sessao";
-import { contarNovidades, curtidasDoRegistro, eventos, juntarPessoa, pessoa, prefixoRegistro, visivel } from "./consultas";
+import { consultarComComentarios, contarNovidades, curtidasDoRegistro, eventoDisponivel, eventos, faltaTabelaComentarios, juntarPessoa, juntarResenhaDoEvento, pessoa, prefixoRegistro, temResenha, visivel } from "./consultas";
+import { consultarResenha, gravarComentario, idDoComentario, idDoRegistro } from "./resenhas";
 
 export const dynamic = "force-dynamic";
 const semAcento = (coluna: string) => `translate(lower(${coluna}), 'áàâãäéèêëíìîïóòôõöúùûüç', 'aaaaaeeeeiiiiooooouuuuc')`;
 const registrosComPessoa = `SELECT ${pessoa}, i.valor AS registro, ${curtidasDoRegistro}`;
-const juntarRegistros = `JOIN itens i ON i.conta = p.conta AND starts_with(i.chave, '${prefixoRegistro}') AND i.valor IS NOT NULL`;
+const juntarRegistros = `JOIN itens i ON i.conta = p.conta AND starts_with(i.chave, '${prefixoRegistro}') AND i.valor IS NOT NULL
+  AND NOT (starts_with(i.chave, '${prefixoRegistro}visto-') AND i.valor::jsonb->>'secao' = 'filmes'
+    AND i.valor::jsonb->>'nota' IS NULL AND NOT COALESCE(${temResenha}, false))`;
 
 type Cabecalho = {conta:number; bio:string; pessoa:Record<string, unknown>; visivel:boolean; seguidores:number; seguindo:number};
 async function cabecalho(eu: number | null, usuario: string) {
@@ -29,7 +32,7 @@ async function perfil(eu: number | null, usuario: string, secao: Secao, ano: num
   const topo = await cabecalho(eu, usuario);
   if (!topo) return;
   const {conta, ...dados} = topo;
-  if (!topo.visivel) return {...dados, registros: [], favoritos: [], progressos: [], watchlist: [], listas: [], meta: null};
+  if (!topo.visivel) return {...dados, registros: [], favoritos: [], progressos: [], watchlist: [], assistidos: [], listas: [], meta: null};
   const db = banco();
   const [{rows: itens}, {rows: curtidas}] = await Promise.all([
     db.query<{chave:string; valor:string}>("SELECT chave,valor FROM itens WHERE conta=$1 AND valor IS NOT NULL", [conta]),
@@ -41,17 +44,21 @@ async function perfil(eu: number | null, usuario: string, secao: Secao, ano: num
   const progresso = "grifo.acompanhamento.v1." + secao + ".progresso.";
   const lista = "grifo.listas.v1." + secao + ".";
   const listas = new Map<string, {id:string; nome:string; obras:Obra[]}>();
+  const watchlist: ItemWatchlist[] = [];
   const resultado = {...dados, registros: [] as (Registro & {curtidas:number; curti:boolean})[], favoritos: [] as Obra[],
-    progressos: [] as unknown[], watchlist: [] as Obra[], meta: null as number | null};
+    progressos: [] as unknown[], assistidos: [] as Obra[], meta: null as number | null};
   let ordem: string[] = [];
   for (const {chave, valor} of itens) {
     if (chave.startsWith(prefixoRegistro)) {
       const registro: Registro = JSON.parse(valor);
+      if (registro.secao !== secao) continue;
+      if (marcacaoAntiga(registro)) { resultado.assistidos.push(registro.obra); continue; }
       const curtida = curtidasPorRegistro.get(registro.id);
-      if (registro.secao === secao) resultado.registros.push({...registro, curtidas: curtida?.total ?? 0, curti: curtida?.curti ?? false});
+      resultado.registros.push({...registro, curtidas: curtida?.total ?? 0, curti: curtida?.curti ?? false});
     } else if (chave.startsWith(favorito)) resultado.favoritos.push(JSON.parse(valor));
     else if (chave.startsWith(progresso)) resultado.progressos.push(JSON.parse(valor));
-    else if (secao === "filmes" && chave.startsWith(prefixoWatchlist)) resultado.watchlist.push(JSON.parse(valor));
+    else if (secao === "filmes" && chave.startsWith(prefixoWatchlist)) watchlist.push(JSON.parse(valor));
+    else if (secao === "filmes" && chave.startsWith(prefixoAssistidos)) resultado.assistidos.push(JSON.parse(valor));
     else if (chave === chaveOrdemFavoritos(secao)) ordem = lerOrdemFavoritos(valor) ?? [];
     else if (chave === "grifo.meta.v1." + secao + "." + ano) resultado.meta = Number(valor);
     else if (chave.startsWith(lista)) {
@@ -66,8 +73,7 @@ async function perfil(eu: number | null, usuario: string, secao: Secao, ano: num
   resultado.registros.sort((a, b) => b.data.localeCompare(a.data));
   resultado.favoritos.sort((a, b) => a.titulo.localeCompare(b.titulo, "pt-BR"))
     .sort((a, b) => (posicoes.get(a.id) ?? posicoes.size) - (posicoes.get(b.id) ?? posicoes.size));
-  resultado.watchlist.sort((a, b) => a.titulo.localeCompare(b.titulo, "pt-BR"));
-  return {...resultado, listas: [...listas.values()].filter(item => item.nome).sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"))};
+  return {...resultado, watchlist: ordenarWatchlist(watchlist), listas: [...listas.values()].filter(item => item.nome).sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"))};
 }
 
 export async function GET(req: NextRequest) {
@@ -98,6 +104,13 @@ export async function GET(req: NextRequest) {
     const dados = await perfil(eu, normalizarUsuario(parametros.get("usuario") ?? ""), secao, Number.isSafeInteger(ano) ? ano : new Date().getFullYear());
     return dados ? resposta(dados) : erro("Não encontramos esse perfil.", 404);
   }
+  if (ver === "resenha") {
+    const registro = idDoRegistro(parametros.get("registro"));
+    const antes = parametros.get("antes");
+    if (!registro || (antes !== null && !idDoComentario(antes))) return erro("Consulta inválida.", 400);
+    const dados = await consultarResenha(eu, normalizarUsuario(parametros.get("usuario") ?? ""), registro, antes);
+    return dados ? resposta(dados) : erro("Esta resenha não está mais disponível.", 404);
+  }
   if (ver === "seguidores" || ver === "seguindo") {
     const topo = await cabecalho(eu, normalizarUsuario(parametros.get("usuario") ?? ""));
     if (!topo) return erro("Não encontramos esse perfil.", 404);
@@ -118,7 +131,7 @@ export async function GET(req: NextRequest) {
     return resposta({pessoas: rows.map(linha => linha.pessoa)});
   }
   if (ver === "feed") {
-    const [seguindo, comunidade, novos] = await Promise.all([
+    const [seguindo, comunidade] = await Promise.all([
       eu === null ? {rows: []} : db.query(`${registrosComPessoa} FROM seguidores s JOIN perfis p ON p.conta = s.seguido AND p.usuario IS NOT NULL
         ${juntarRegistros} ${juntarPessoa}
         WHERE s.seguidor = $1::int AND s.aceito IS NOT NULL AND i.valor::jsonb->>'secao' = $2
@@ -127,11 +140,8 @@ export async function GET(req: NextRequest) {
         WHERE p.usuario IS NOT NULL AND NOT p.privado AND p.conta IS DISTINCT FROM $1::int AND eu_sigo.aceito IS NULL
           AND i.valor::jsonb->>'secao' = $2
         ORDER BY i.valor::jsonb->>'data' DESC LIMIT 20`, [eu, secao]),
-      db.query(`SELECT ${pessoa} FROM perfis p ${juntarPessoa}
-        WHERE p.usuario IS NOT NULL AND p.conta IS DISTINCT FROM $1::int
-        ORDER BY p.conta DESC LIMIT 8`, [eu]),
     ]);
-    return resposta({seguindo: atividades(seguindo.rows), comunidade: atividades(comunidade.rows), novos: novos.rows.map(linha => linha.pessoa)});
+    return resposta({seguindo: atividades(seguindo.rows), comunidade: atividades(comunidade.rows)});
   }
   if (ver === "obra") {
     if (eu === null) return resposta({atividades: []});
@@ -144,12 +154,12 @@ export async function GET(req: NextRequest) {
   if (ver === "notificacoes") {
     if (eu === null) return erro("Entre na sua conta para ver as notificações.", 401);
     const [{rows}, {rows: [visto]}] = await Promise.all([
-      db.query(`${eventos}
-        SELECT e.tipo, e.quando::float8 AS quando, ${pessoa}, i.valor::jsonb->'obra'->>'titulo' AS obra
+      consultarComComentarios(incluir => db.query(`${eventos(incluir)}
+        SELECT e.tipo, e.quando::float8 AS quando, ${pessoa}, e.registro, e.comentario
         FROM eventos e JOIN perfis p ON p.conta = e.autor AND p.usuario IS NOT NULL ${juntarPessoa}
-        LEFT JOIN itens i ON e.tipo = 'curtiu' AND i.conta = $1 AND i.chave = '${prefixoRegistro}' || e.registro
-        WHERE e.tipo <> 'curtiu' OR i.valor IS NOT NULL
-        ORDER BY e.quando DESC LIMIT 40`, [eu]),
+        ${juntarResenhaDoEvento}
+        WHERE ${eventoDisponivel}
+        ORDER BY e.quando DESC, e.comentario, e.tipo, e.autor, e.registro LIMIT 40`, [eu])),
       db.query<{vistas:number}>("SELECT vistas::float8 AS vistas FROM perfis WHERE conta=$1", [eu]),
     ]);
     return resposta({notificacoes: rows, vistas: visto?.vistas ?? 0});
@@ -172,7 +182,7 @@ export async function POST(req: NextRequest) {
   if (!conta || conta.email !== corpo.conta) return erro("A sessão mudou. Recarregue a página para continuar.", 401);
   const db = banco();
   const agora = Date.now();
-  const {rows: [eu]} = await db.query<{usuario:string | null}>("SELECT usuario FROM perfis WHERE conta=$1", [conta.id]);
+  const {rows: [eu]} = await db.query<{usuario:string | null; apelido:string}>("SELECT usuario,apelido FROM perfis WHERE conta=$1", [conta.id]);
   if (!eu?.usuario) return erro("Escolha seu @ antes de interagir com outras pessoas.", 403);
   if (corpo.acao === "vistas") {
     await db.query("UPDATE perfis SET vistas=$2 WHERE conta=$1", [conta.id, agora]);
@@ -181,15 +191,30 @@ export async function POST(req: NextRequest) {
   if (!await permitir("social:" + conta.id, 300, Math.floor(agora / 600000)))
     return erro("Muitas ações seguidas. Aguarde alguns minutos.", 429);
   const usuario = typeof corpo.usuario === "string" ? normalizarUsuario(corpo.usuario) : "";
+  if (corpo.acao === "comentar") {
+    const registro = idDoRegistro(corpo.registro);
+    const id = idDoComentario(corpo.id);
+    const texto = typeof corpo.texto === "string" ? corpo.texto.trim() : "";
+    if (!registro || !id) return erro("Dados inválidos.", 400);
+    if (!texto || texto.length > limiteComentario || texto.includes("\0"))
+      return erro("Escreva um comentário com até " + limiteComentario + " caracteres.", 400);
+    const salvo = await gravarComentario(conta.id, usuario, registro, id, texto, agora).catch(falha => {
+      if (faltaTabelaComentarios(falha)) return null;
+      throw falha;
+    });
+    if (salvo === null) return erro("Os comentários estão temporariamente indisponíveis.", 503);
+    if (!salvo) return erro("Esta resenha não está disponível para comentários.", 403);
+    return resposta({comentario: {...salvo, pessoa: {usuario: eu.usuario, apelido: eu.apelido}}}, 201);
+  }
   const {rows: [alvo]} = await db.query<{conta:number; privado:boolean}>("SELECT conta,privado FROM perfis WHERE usuario=$1", [usuario]);
   if (!alvo) return erro("Não encontramos esse perfil.", 404);
   if (alvo.conta === conta.id) return erro("Essa ação não vale para o seu próprio perfil.", 400);
 
   if (corpo.acao === "curtir" || corpo.acao === "descurtir") {
-    const registro = typeof corpo.registro === "string" && /^[\w-]{1,100}$/.test(corpo.registro) ? corpo.registro : "";
+    const registro = idDoRegistro(corpo.registro);
     const {rows} = await db.query(`SELECT 1 FROM itens i JOIN perfis p ON p.conta = i.conta
       LEFT JOIN seguidores eu_sigo ON eu_sigo.seguidor = $1::int AND eu_sigo.seguido = p.conta
-      WHERE i.conta = $2 AND i.chave = $3 AND i.valor IS NOT NULL AND ${visivel}`, [conta.id, alvo.conta, prefixoRegistro + registro]);
+      WHERE i.conta = $2 AND i.chave = $3 AND ${temResenha} AND ${visivel}`, [conta.id, alvo.conta, prefixoRegistro + registro]);
     if (!rows.length) return erro("Esse registro não está mais disponível.", 404);
     if (corpo.acao === "curtir") await db.query("INSERT INTO curtidas (conta,autor,registro,criado) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING",
       [conta.id, alvo.conta, registro, agora]);

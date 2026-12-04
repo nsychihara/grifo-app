@@ -1,61 +1,54 @@
 import { armazenamento } from "./armazenamento";
 import { PerfilDaConta } from "./conta";
-import { useContext, useEffect, useRef, useState, type FormEvent } from "react";
+import { useContext, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { BotaoWatchlist, useAcompanhamento } from "./acompanhamento";
+import { useFilmesVistos } from "./assisti";
 import { Capa } from "./busca";
 import { lerRegistros, resumir } from "./registros";
 import { selecao, type Obra, type Registro, type Secao } from "./catalogo";
+import { ComentariosResenha } from "./comentarios";
 import { Ficha, PainelObra } from "./detalhes";
 import { FavoritosPerfil } from "./favoritos-perfil";
+import { LinkAssistidos } from "./lista-assistidos";
 import { CampoUsuario, ListaPessoas, OpcaoPrivado } from "./pessoas";
 import { abrirPessoa, compartilhar, consultar } from "./social";
+import { RecorteFoto } from "./recorte-foto";
 
-async function prepararFoto(arquivo: File) {
-  if (arquivo.size > 10 * 1024 * 1024) throw new Error("Escolha uma imagem de até 10 MB.");
-  let imagem: ImageBitmap;
-  try { imagem = await createImageBitmap(arquivo); }
-  catch { throw new Error("Escolha uma imagem JPG, PNG ou WebP válida."); }
-  try {
-    const quadro = document.createElement("canvas");
-    quadro.width = quadro.height = 320;
-    const contexto = quadro.getContext("2d");
-    if (!contexto) throw new Error("Não foi possível preparar a foto.");
-    const lado = Math.min(imagem.width, imagem.height);
-    contexto.fillStyle = "#fffdf7";
-    contexto.fillRect(0, 0, 320, 320);
-    contexto.drawImage(imagem, (imagem.width-lado)/2, (imagem.height-lado)/2, lado, lado, 0, 0, 320, 320);
-    return quadro.toDataURL("image/jpeg", 0.85);
-  } finally { imagem.close(); }
-}
-
-function AtividadeRecenteFilmes({ registros, abrirDiario }: { registros: Registro[]; abrirDiario: () => void }) {
+function AtividadeRecente({ secao, registros, abrirDiario }: { secao: Secao; registros: Registro[]; abrirDiario: () => void }) {
   const [registroAberto, selecionar] = useState<Registro>();
   const modal = useRef<HTMLDialogElement>(null);
+  const livros = secao === "livros";
+  const Cartao = livros ? "div" : "button";
+  const botaoDiario = <div className="controles"><button type="button" onClick={abrirDiario}>Abrir diário</button></div>;
 
-  return <article className="atividade-filmes">
+  return <article className={livros ? "atividade-recente" : "atividade-recente atividade-filmes"}>
     <div className="cabecalho-atividade">
       <h2>Atividade recente</h2>
-      <div className="controles"><button type="button" onClick={abrirDiario}>Abrir diário</button></div>
+      {!livros && botaoDiario}
     </div>
-    {registros.length === 0 ? <p className="vazio">Os filmes que você registrar no diário aparecem aqui.</p> :
+    {registros.length === 0 ? <p className={livros ? undefined : "vazio"}>{livros ? "Suas avaliações e resenhas do diário aparecem aqui." : "Os filmes que você registrar no diário aparecem aqui."}</p> :
       <ul className="grade-registros">
         {registros.slice(0, 4).map(registro => <li key={registro.id}>
-          <button className="registro-filme" type="button" aria-label={"Ver ficha de " + registro.obra.titulo} aria-haspopup="dialog"
-            aria-describedby={"dados-registro-" + registro.id}
-            onClick={() => { selecionar(registro); modal.current?.showModal(); }}>
-            <span className="cartaz-registro">
-              <Capa obra={registro.obra} />
-              <span className="abrir-registro" aria-hidden="true">›</span>
+          <Cartao className="registro-recente" {...(livros ? {} : {
+            type: "button" as const, "aria-label": "Ver ficha de " + registro.obra.titulo, "aria-haspopup": "dialog" as const,
+            "aria-describedby": "dados-registro-" + registro.id,
+            onClick: () => { selecionar(registro); modal.current?.showModal(); },
+          })}>
+            <span className="capa-registro-perfil">
+              <Capa obra={registro.obra} tamanhoLivro={livros ? "resultado" : undefined}
+                tamanhos={livros ? undefined : "(max-width: 760px) 43vw, (max-width: 1099px) 22vw, 170px"} />
+              {!livros && <span className="abrir-registro" aria-hidden="true">›</span>}
             </span>
-            <b>{registro.obra.titulo}</b>
+            <span className="titulo-registro-perfil">{registro.obra.titulo}</span>
             <small className="dados-registro" id={"dados-registro-" + registro.id}><time dateTime={registro.data}>{new Date(registro.data).toLocaleDateString("pt-BR")}</time>
               <span className="nota-registro">{registro.nota === null ? "Assistido" : "★ " + registro.nota + "/5"}</span>
             </small>
             {registro.resenha && <small className="trecho-perfil">{registro.resenha}</small>}
-          </button>
+          </Cartao>
         </li>)}
       </ul>}
-    <PainelObra modal={modal} aoFechar={() => selecionar(undefined)}>{registroAberto && <>
+    {livros && botaoDiario}
+    {!livros && <PainelObra modal={modal} aoFechar={() => selecionar(undefined)}>{registroAberto && <>
       <Ficha key={registroAberto.obra.id} secao="filmes"
         obra={{ ...selecao.filmes.find(obra => obra.id === registroAberto.obra.id), ...registroAberto.obra }} />
       <section className="anotacao-registro">
@@ -64,9 +57,12 @@ function AtividadeRecenteFilmes({ registros, abrirDiario }: { registros: Registr
           <time dateTime={registroAberto.data}>{new Date(registroAberto.data).toLocaleDateString("pt-BR")}</time>
           <span className="nota-registro">{registroAberto.nota === null ? "Assistido" : "★ " + registroAberto.nota + "/5"}</span>
         </div>
-        {registroAberto.resenha && <p className="resenha">{registroAberto.resenha}</p>}
+        {registroAberto.resenha.trim() && <>
+          <p className="resenha">{registroAberto.resenha}</p>
+          <ComentariosResenha registro={registroAberto.id} />
+        </>}
       </section>
-    </>}</PainelObra>
+    </>}</PainelObra>}
   </article>;
 }
 
@@ -100,6 +96,9 @@ export function Perfil({ secao, abrirDiario }: { secao: Secao; abrirDiario: () =
   const [editarPerfil, definirEdicao] = useState(false);
   const [salvandoPerfil, definirSalvando] = useState(false);
   const [avisoPerfil, definirAviso] = useState("");
+  const [arquivoFoto, definirArquivoFoto] = useState<File>();
+  const [fotoRecortada, definirFotoRecortada] = useState<string>();
+  const campoFoto = useRef<HTMLInputElement>(null);
   const [social, definirSocial] = useState<{ seguidores: number; seguindo: number }>();
   const [lista, abrirLista] = useState<"seguidores" | "seguindo">();
 
@@ -112,17 +111,28 @@ export function Perfil({ secao, abrirDiario }: { secao: Secao; abrirDiario: () =
     return () => window.removeEventListener("grifo-social", carregar);
   }, [perfil?.usuario]);
 
+  function escolherFoto(evento: ChangeEvent<HTMLInputElement>) {
+    const arquivo = evento.currentTarget.files?.[0];
+    evento.currentTarget.value = "";
+    if (!arquivo) return;
+    definirAviso("");
+    if (arquivo.size > 10 * 1024 * 1024) {
+      definirAviso("Escolha uma imagem de até 10 MB.");
+      return;
+    }
+    definirArquivoFoto(arquivo);
+  }
+
   async function salvarPerfil(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault();
-    if (!conta || salvandoPerfil) return;
+    if (!conta || salvandoPerfil || arquivoFoto) return;
     const dados = new FormData(evento.currentTarget);
     definirSalvando(true);
     definirAviso("");
     try {
-      const arquivo = dados.get("foto");
-      const foto = arquivo instanceof File && arquivo.size ? await prepararFoto(arquivo) : undefined;
-      await conta.salvar({apelido:String(dados.get("apelido")), bio:String(dados.get("bio")), foto,
+      await conta.salvar({apelido:String(dados.get("apelido")), bio:String(dados.get("bio")), foto:fotoRecortada,
         usuario:String(dados.get("usuario")), privado:dados.get("privado") === "on"});
+      definirFotoRecortada(undefined);
       definirEdicao(false);
       definirAviso("Perfil salvo.");
     } catch (erro) {
@@ -138,6 +148,7 @@ export function Perfil({ secao, abrirDiario }: { secao: Secao; abrirDiario: () =
   const [aviso, setAviso] = useState("");
   const [registros, setRegistros] = useState<Registro[]>([]);
   const acompanhamento = useAcompanhamento(secao);
+  const assistidos = useFilmesVistos().obras;
 
   useEffect(() => {
     function carregar() {
@@ -153,7 +164,7 @@ export function Perfil({ secao, abrirDiario }: { secao: Secao; abrirDiario: () =
     return () => { window.removeEventListener("storage", carregar); window.removeEventListener("grifo-atualizado", carregar); };
   }, [secao, chave, padrao]);
 
-  const { concluidas, realizadas, notas, resenhas, unidades, avaliacoes, media } = resumir(registros, acompanhamento.progressos, ano);
+  const { concluidas, realizadas, notas, resenhas, unidades, avaliacoes, media } = resumir(registros, acompanhamento.progressos, ano, livros ? [] : assistidos);
   const andamento = acompanhamento.progressos.filter(item => !item.concluido);
 
   async function salvar(evento: FormEvent<HTMLFormElement>) {
@@ -169,9 +180,10 @@ export function Perfil({ secao, abrirDiario }: { secao: Secao; abrirDiario: () =
     } catch { setAviso("Não foi possível salvar sua meta neste navegador."); }
   }
 
+  const foto = fotoRecortada ?? perfil?.foto;
   return <main className="pagina-perfil"><h1>Perfil de <em>{secao}</em></h1>
     {conta && <div className="identidade-perfil">
-      {perfil?.foto ? <img className="foto-perfil" src={perfil.foto} alt="Foto de perfil" /> :
+      {foto ? <img className="foto-perfil" src={foto} alt="Foto de perfil" /> :
         <span aria-hidden="true">{Array.from(perfil?.apelido || perfil?.usuario || "✦")[0].toLocaleUpperCase("pt-BR")}</span>}
       <div className="nome-perfil">
         {perfil?.apelido && <h2>{perfil.apelido}</h2>}
@@ -180,19 +192,25 @@ export function Perfil({ secao, abrirDiario }: { secao: Secao; abrirDiario: () =
       </div>
       {perfil?.bio && <p>{perfil.bio}</p>}
       {editarPerfil ? <form className="editar-identidade perfil" onSubmit={salvarPerfil}>
-        <label>Foto de perfil<input name="foto" type="file" accept="image/jpeg,image/png,image/webp" disabled={salvandoPerfil} /></label>
+        <div className="controles">
+          <button type="button" disabled={salvandoPerfil} onClick={() => campoFoto.current?.click()}>
+            {foto ? "Trocar foto de perfil" : "Escolher foto de perfil"}
+          </button>
+          <input ref={campoFoto} type="file" accept="image/jpeg,image/png,image/webp" disabled={salvandoPerfil} onChange={escolherFoto} hidden />
+        </div>
         <CampoUsuario inicial={perfil?.usuario ?? ""} />
         <label>Apelido<input name="apelido" maxLength={40} defaultValue={perfil?.apelido} autoFocus /></label>
         <label>Bio<textarea name="bio" rows={3} maxLength={200} defaultValue={perfil?.bio} /></label>
         <OpcaoPrivado marcado={perfil?.privado} />
         <div className="acoes">
-          <button type="button" disabled={salvandoPerfil} onClick={() => { definirEdicao(false); definirAviso(""); }}>Cancelar</button>
+          <button type="button" disabled={salvandoPerfil} onClick={() => { definirEdicao(false); definirFotoRecortada(undefined); definirAviso(""); }}>Cancelar</button>
           <button className="principal" disabled={salvandoPerfil}>Salvar perfil</button>
         </div>
       </form> : <div className="controles"><button onClick={() => { definirEdicao(true); definirAviso(""); }}>Editar perfil</button>
         {perfil?.usuario && <button onClick={() => compartilhar(perfil.usuario!, perfil.apelido || "@" + perfil.usuario)
           .then(definirAviso).catch(() => definirAviso("Não foi possível copiar o link."))}>Compartilhar perfil</button>}
         <button disabled={conta.ocupado} onClick={conta.sair}>Sair da conta</button></div>}
+      {arquivoFoto && <RecorteFoto arquivo={arquivoFoto} aoConfirmar={definirFotoRecortada} aoFechar={() => definirArquivoFoto(undefined)} />}
       {perfil?.usuario && !editarPerfil && <div className="social-perfil">
         <button type="button" onClick={() => abrirLista("seguidores")}><b>{social?.seguidores ?? "–"}</b> {social?.seguidores === 1 ? "seguidor" : "seguidores"}</button>
         <button type="button" onClick={() => abrirLista("seguindo")}><b>{social?.seguindo ?? "–"}</b> seguindo</button>
@@ -208,7 +226,7 @@ export function Perfil({ secao, abrirDiario }: { secao: Secao; abrirDiario: () =
     </div>}
     <FavoritosPerfil {...acompanhamento} secao={secao} abrirDiario={abrirDiario} />
     <dl className="estatisticas">
-      <div><dt>{livros ? "Livros lidos" : "Filmes assistidos"}</dt><dd>{concluidas}</dd></div>
+      <div><dt>{livros ? "Livros lidos" : <LinkAssistidos />}</dt><dd>{concluidas}</dd></div>
       <div><dt>{livros ? "Páginas marcadas" : "Minutos marcados"}</dt><dd>{unidades.toLocaleString("pt-BR")}</dd></div>
       <div><dt>Resenhas</dt><dd>{resenhas}</dd></div>
       <div><dt>Nota média</dt><dd>{media ? media + " / 5" : "—"}</dd></div>
@@ -234,18 +252,7 @@ export function Perfil({ secao, abrirDiario }: { secao: Secao; abrirDiario: () =
       </article>
     </div>
     <div className="atividade-perfil">
-      {livros ? <article>
-        <h2>Atividade recente</h2>
-        {registros.length === 0 && <p>Suas avaliações e resenhas do diário aparecem aqui.</p>}
-        {registros.slice(0, 4).map(registro => <div className="item-perfil" key={registro.id}>
-          <Capa obra={registro.obra} />
-          <div><b>{registro.obra.titulo}</b>
-            <small>{new Date(registro.data).toLocaleDateString("pt-BR")} · {registro.nota}/5 ★</small>
-            {registro.resenha && <p className="trecho-perfil">{registro.resenha}</p>}
-          </div>
-        </div>)}
-        <div className="controles"><button onClick={abrirDiario}>Abrir diário</button></div>
-      </article> : <AtividadeRecenteFilmes registros={registros} abrirDiario={abrirDiario} />}
+      <AtividadeRecente secao={secao} registros={registros} abrirDiario={abrirDiario} />
       <div>
         {!livros && <Watchlist {...acompanhamento} />}
         {(livros || andamento.length > 0) && <article>

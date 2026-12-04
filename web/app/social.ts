@@ -2,12 +2,17 @@ import type { Obra, Registro } from "./catalogo";
 
 export type Pessoa = { usuario: string; apelido: string; foto?: string | null; privado: boolean; sigo: "sim" | "pedido" | "nao"; meSegue: boolean; eu: boolean };
 export type Atividade = { pessoa: Pessoa; registro: Registro; curtidas: number; curti: boolean };
-export type Notificacao = { tipo: "seguiu" | "pedido" | "aceitou" | "curtiu"; quando: number; pessoa: Pessoa; obra?: string };
+export type Notificacao = { tipo: "seguiu" | "pedido" | "aceitou" | "curtiu" | "comentou"; quando: number; pessoa: Pessoa; registro: string | null; comentario: string | null };
+export type DestinoResenha = { usuario: string; registro: string };
+export type ComentarioResenha = { id: string; pessoa: Pick<Pessoa, "usuario" | "apelido">; texto: string; criado: number };
+export type PaginaComentarios = { comentarios: ComentarioResenha[]; anterior: string | null; podeComentar: boolean; comentariosIndisponiveis?: boolean };
+export type ResenhaSocial = Atividade & PaginaComentarios;
+export const limiteComentario = 1000;
 export type PerfilPublico = {
   pessoa: Pessoa; bio: string; seguidores: number; seguindo: number; visivel: boolean;
   registros: (Registro & { curtidas: number; curti: boolean })[];
   favoritos: Obra[]; progressos: { obra: Obra; atual: number; total: number | null; concluido: boolean; anosConcluidos?: number[]; conclusaoSemData?: boolean }[];
-  watchlist: Obra[]; listas: { id: string; nome: string; obras: Obra[] }[]; meta: number | null;
+  watchlist: Obra[]; assistidos: Obra[]; listas: { id: string; nome: string; obras: Obra[] }[]; meta: number | null;
 };
 
 const reservados = new Set(["grifo", "admin", "administrador", "about", "sobre", "api", "suporte", "ajuda", "contato", "perfil", "perfis",
@@ -52,11 +57,15 @@ export function haQuanto(quando: string | number) {
   return relativo.format(Math.round(valor), "year");
 }
 
-export async function consultar<T>(parametros: Record<string, string>) {
-  const resposta = await fetch("/api/social?" + new URLSearchParams(parametros), { cache: "no-store" });
+export async function consultar<T>(parametros: Record<string, string>, signal?: AbortSignal) {
+  const resposta = await fetch("/api/social?" + new URLSearchParams(parametros), { cache: "no-store", signal });
   const dados = await resposta.json();
   if (!resposta.ok) throw new Error(dados.erro || "Não foi possível falar com o Grifo.");
   return dados as T;
+}
+
+export function lerResenha(destino: DestinoResenha, antes?: string, signal?: AbortSignal) {
+  return consultar<ResenhaSocial>({ver: "resenha", ...destino, ...(antes ? {antes} : {})}, signal);
 }
 
 export async function agir<T>(conta: string, acao: string, campos: Record<string, string> = {}) {
@@ -65,7 +74,7 @@ export async function agir<T>(conta: string, acao: string, campos: Record<string
   });
   const dados = await resposta.json();
   if (!resposta.ok) throw new Error(dados.erro || "Não foi possível concluir. Tente novamente.");
-  if (!["curtir", "descurtir", "vistas"].includes(acao)) window.dispatchEvent(new Event("grifo-social"));
+  if (!["curtir", "descurtir", "comentar", "vistas"].includes(acao)) window.dispatchEvent(new Event("grifo-social"));
   return dados as T;
 }
 
@@ -81,4 +90,13 @@ export async function compartilhar(usuario: string, nome: string) {
 
 export function abrirPessoa(usuario: string) {
   window.dispatchEvent(new CustomEvent("grifo-pessoa", { detail: usuario }));
+}
+
+export function abrirResenha(usuario: string, registro: string) {
+  window.dispatchEvent(new CustomEvent<DestinoResenha>("grifo-resenha", { detail: {usuario, registro} }));
+}
+
+export function pedirEntrada() {
+  window.scrollTo({ top: 0, behavior: "smooth" });
+  window.dispatchEvent(new Event("grifo-entrar"));
 }

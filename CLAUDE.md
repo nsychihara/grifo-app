@@ -5,6 +5,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 App Android (Kotlin + Jetpack Compose) de diário de livros e filmes. **Comentários de código,
 KDoc e todas as strings de UI são em português.** Mantenha esse padrão.
 
+A versão web fica em `web/` e tem documentação própria em `web/CLAUDE.md`. **Ao trabalhar no web,
+leia aquele arquivo**: o que vem abaixo descreve o app Android, inclusive o handoff de design, que o
+web não segue.
+
 ## Comandos
 
 O JDK padrão da máquina é o 8 e o Gradle exige 17+. Sem exportar `JAVA_HOME`, todo comando falha:

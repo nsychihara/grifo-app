@@ -109,7 +109,7 @@ export function Conta({children}: {children:ReactNode}) {
     receber(await requisitar({acao:"perfil", conta:email, ...dados}));
   });
   return <>
-    <aside className="conta" ref={menuConta}>{email && perfil?.usuario && <Notificacoes email={email} novidades={novidades} aoVer={() => definirNovidades(0)} />}
+    <aside className="conta" ref={menuConta}>{email && perfil?.usuario && <Notificacoes email={email} usuario={perfil.usuario} novidades={novidades} aoVer={() => definirNovidades(0)} />}
       {email ? <button className={perfil?.foto ? "link-conta com-foto" : "link-conta"}
       aria-label={perfil?.foto ? "Meu perfil" : undefined} title={perfil?.foto ? "Meu perfil" : undefined} onClick={abrirPerfil}>
       {perfil?.foto ? <img src={perfil.foto} alt="" width={42} height={42} /> : perfil?.apelido || "Meu perfil"}
@@ -122,11 +122,12 @@ export function Conta({children}: {children:ReactNode}) {
           {cadastro && <small>Use pelo menos 10 caracteres. Seu diário aparece no seu perfil público, e dá para deixá-lo privado depois.</small>}
           <button disabled={ocupado}>{cadastro ? "Criar minha conta" : "Entrar"}</button>
           <button type="button" disabled={ocupado} onClick={() => { cadastrar(!cadastro); avisar(""); }}>{cadastro ? "Já tenho conta" : "Criar conta"}</button>
+          {aviso && <p role="alert">{aviso}</p>}
         </form>
         <p>Sem conta, seu diário fica só neste navegador.</p>
         <button type="button" onClick={abrirPerfil}>Ver meu perfil</button>
       </section>}
-      {aviso && <p role="status">{aviso}</p>}
+      {aviso && (!aberto || email) && <p role="status">{aviso}</p>}
     </aside>
     {pronto ? <div key={email ?? "visitante"}><PerfilDaConta.Provider value={email ? { perfil, email, ocupado, salvar,
       importar: temLocais ? () => executar("importar",{dados:dadosLocais()}) : undefined, sair: () => executar("sair") } : null}>{children}</PerfilDaConta.Provider></div> : <main><p>Carregando diário…</p>{aviso && <button onClick={() => location.reload()}>Tentar novamente</button>}</main>}

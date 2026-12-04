@@ -37,6 +37,17 @@ CREATE TABLE IF NOT EXISTS curtidas (
 );
 CREATE INDEX IF NOT EXISTS curtidas_autor ON curtidas (autor, registro);
 
+CREATE TABLE IF NOT EXISTS comentarios (
+  id UUID PRIMARY KEY,
+  conta INTEGER NOT NULL REFERENCES contas(id),
+  autor INTEGER NOT NULL REFERENCES contas(id),
+  registro TEXT NOT NULL,
+  texto TEXT NOT NULL,
+  criado BIGINT NOT NULL,
+  CHECK (char_length(texto) BETWEEN 1 AND 1000)
+);
+CREATE INDEX IF NOT EXISTS comentarios_resenha ON comentarios (autor, registro, criado DESC, id DESC);
+
 CREATE TABLE IF NOT EXISTS fotos_perfil (
   conta INTEGER PRIMARY KEY REFERENCES contas(id),
   foto TEXT NOT NULL

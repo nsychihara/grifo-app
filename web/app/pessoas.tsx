@@ -1,16 +1,11 @@
 import { useContext, useEffect, useRef, useState, type FormEvent, type MouseEvent, type ReactNode } from "react";
 import { Capa } from "./busca";
 import type { Obra } from "./catalogo";
+import { ComentariosResenha } from "./comentarios";
 import { PerfilDaConta } from "./conta";
 import { PainelObra } from "./detalhes";
-import { abrirPessoa, agir, consultar, haQuanto, nomeDe, normalizarUsuario, problemaNoUsuario, type Atividade, type Notificacao, type Pessoa } from "./social";
-
-const desenhoDoCoracao = "M12 20.3l-1.25-1.13C6.3 15.13 3.4 12.5 3.4 9.27 3.4 6.64 5.46 4.6 8.08 4.6c1.48 0 2.9.69 3.92 1.78A5.36 5.36 0 0 1 15.92 4.6c2.62 0 4.68 2.04 4.68 4.67 0 3.23-2.9 5.86-7.35 9.9z";
-
-function pedirEntrada() {
-  window.scrollTo({ top: 0, behavior: "smooth" });
-  window.dispatchEvent(new Event("grifo-entrar"));
-}
+import { Coracao } from "./icones";
+import { abrirPessoa, abrirResenha, agir, consultar, haQuanto, nomeDe, normalizarUsuario, pedirEntrada, problemaNoUsuario, type Atividade, type Notificacao, type Pessoa } from "./social";
 
 function irPara(evento: MouseEvent<HTMLElement>, usuario: string) {
   evento.currentTarget.closest("dialog")?.close();
@@ -113,7 +108,7 @@ export function Curtir({ autor, registro, curtidas, curti }: { autor: Pessoa; re
 
   return <button type="button" className="curtir" aria-pressed={estado.curti} disabled={ocupado} onClick={alternar}
     aria-label={(estado.curti ? "Descurtir" : "Curtir") + " a resenha de " + nomeDe(autor) + (estado.curtidas ? ", " + estado.curtidas + (estado.curtidas === 1 ? " curtida" : " curtidas") : "")}>
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d={desenhoDoCoracao} /></svg>
+    <Coracao />
     <span aria-hidden="true">{estado.curtidas || "Curtir"}</span>
   </button>;
 }
@@ -131,9 +126,13 @@ export function CartaoAtividade({ atividade, abrirObra }: { atividade: Atividade
         <b><button type="button" className="titulo-obra" onClick={() => abrirObra(registro.obra)}>{registro.obra.titulo}</button></b>
         <small>{registro.obra.detalhe}</small>
         <span className="nota-registro">{registro.nota === null ? "Assistido" : "★ " + registro.nota + "/5"}</span>
-        {registro.resenha && <p className="resenha">{registro.resenha}</p>}
-        {registro.resenha && <Curtir autor={pessoa} registro={registro.id} curtidas={atividade.curtidas} curti={atividade.curti} />}
+        {registro.resenha.trim() && <p className="resenha">{registro.resenha}</p>}
       </div>
+      {registro.resenha.trim() && <div className="interacoes-resenha">
+        <ComentariosResenha usuario={pessoa.usuario} registro={registro.id}>
+          <Curtir autor={pessoa} registro={registro.id} curtidas={atividade.curtidas} curti={atividade.curti} />
+        </ComentariosResenha>
+      </div>}
     </div>
   </article>;
 }
@@ -203,19 +202,21 @@ export function EscolherUsuario({ salvar, sair, ocupado }: { salvar: (usuario: s
   </dialog>;
 }
 
-const textos: Record<Notificacao["tipo"], (obra?: string) => string> = {
-  seguiu: () => "começou a seguir você.",
-  pedido: () => "pediu para seguir você.",
-  aceitou: () => "aceitou seu pedido. Agora você vê o diário.",
-  curtiu: obra => "curtiu sua resenha de " + obra + ".",
+const textos: Record<Notificacao["tipo"], string> = {
+  seguiu: "começou a seguir você.",
+  pedido: "pediu para seguir você.",
+  aceitou: "aceitou seu pedido. Agora você vê o diário.",
+  curtiu: "curtiu sua resenha.",
+  comentou: "comentou na sua resenha.",
 };
 
-export function Notificacoes({ email, novidades, aoVer }: { email: string; novidades: number; aoVer: () => void }) {
+export function Notificacoes({ email, usuario, novidades, aoVer }: { email: string; usuario: string; novidades: number; aoVer: () => void }) {
   const [aberto, abrir] = useState(false);
   const [lista, definir] = useState<Notificacao[] | null>(null);
   const [vistas, definirVistas] = useState(0);
   const [aviso, avisar] = useState("");
   const area = useRef<HTMLDivElement>(null);
+  const sino = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!aberto) return;
@@ -245,7 +246,7 @@ export function Notificacoes({ email, novidades, aoVer }: { email: string; novid
   }
 
   return <div className="notificacoes" ref={area}>
-    <button type="button" className="sino" aria-expanded={aberto} aria-label={novidades ? "Notificações, " + novidades + (novidades === 1 ? " nova" : " novas") : "Notificações"}
+    <button type="button" className="sino" ref={sino} aria-expanded={aberto} aria-label={novidades ? "Notificações, " + novidades + (novidades === 1 ? " nova" : " novas") : "Notificações"}
       onClick={() => { if (!aberto) void carregar(); abrir(!aberto); }}>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2H4.5zM10 20.5a2.2 2.2 0 0 0 4 0" /></svg>
       {novidades > 0 && <span className="contador" aria-hidden="true">{novidades > 9 ? "9+" : novidades}</span>}
@@ -253,11 +254,15 @@ export function Notificacoes({ email, novidades, aoVer }: { email: string; novid
     {aberto && <section className="painel-notificacoes" aria-label="Notificações">
       <h2>Notificações</h2>
       {aviso && <p role="alert">{aviso}</p>}
-      {lista === null ? !aviso && <p>Carregando…</p> : !lista.length ? <p className="vazio">Quando alguém seguir você ou curtir uma resenha, aparece aqui.</p> :
-        <ul>{lista.map(item => <li key={item.tipo + item.pessoa.usuario + item.quando} data-nova={item.quando > vistas}>
-          <button type="button" className="abrir-pessoa" onClick={() => { abrir(false); abrirPessoa(item.pessoa.usuario); }}>
+      {lista === null ? !aviso && <p>Carregando…</p> : !lista.length ? <p className="vazio">Curtidas, comentários e novos seguidores aparecem aqui.</p> :
+        <ul>{lista.map(item => <li key={item.comentario ?? [item.tipo, item.pessoa.usuario, item.quando, item.registro].join(":")} data-nova={item.quando > vistas}>
+          <button type="button" className="abrir-pessoa" aria-haspopup={item.registro ? "dialog" : undefined} onClick={() => {
+            abrir(false);
+            if (item.registro) { sino.current?.focus(); abrirResenha(usuario, item.registro); }
+            else abrirPessoa(item.pessoa.usuario);
+          }}>
             <Avatar pessoa={item.pessoa} tamanho={36} />
-            <span><b>{nomeDe(item.pessoa)}</b> {textos[item.tipo](item.obra)}<small>{haQuanto(item.quando)}</small></span>
+            <span><b>{nomeDe(item.pessoa)}</b> {textos[item.tipo]}<small>{haQuanto(item.quando)}</small></span>
           </button>
           {item.tipo === "pedido" && <div className="controles">
             <button type="button" className="seguir principal" onClick={() => responder(item, "aceitar")}>Aceitar</button>

@@ -245,7 +245,7 @@ export function FavoritosPerfil({ favoritos, favoritar, secao, abrirDiario }: Pi
       <span className="movimento-favoritos" role="status">{movimento}</span>
     </div>
     {favoritos.length === 0 ? <div className="favoritos-vazios">
-      <p>Use “Favoritar” na ficha {secao === "livros" ? "de um livro" : "de um filme"} para destacar a obra aqui.</p>
+      <p>Use o coração na ficha {secao === "livros" ? "de um livro" : "de um filme"} para destacar a obra aqui.</p>
       <div className="controles"><button type="button" onClick={abrirDiario}>Buscar {secao}</button></div>
     </div> : <ul className={prateleira ? "prateleira prateleira-perfil" : "galeria-favoritos"} id="galeria-favoritos" ref={galeria} onPointerMove={deslocarArrasto}
       onPointerUp={soltarArrasto}
@@ -283,9 +283,7 @@ export function FavoritosPerfil({ favoritos, favoritar, secao, abrirDiario }: Pi
     <PainelObra modal={modal} aoFechar={() => {
       if (obra && !favoritos.some(item => item.id === obra.id)) titulo.current?.focus();
       selecionar(undefined);
-    }}>{obra && <>
-      <Ficha key={obra.id} secao={secao} obra={obra} />
-      <div className="controles"><BotaoFavoritos key={obra.id} obra={obra} favoritos={favoritos} favoritar={favoritar} /></div>
-    </>}</PainelObra>
+    }}>{obra && <Ficha key={obra.id} secao={secao} obra={obra}
+      acoes={<BotaoFavoritos obra={obra} favoritos={favoritos} favoritar={favoritar} />} />}</PainelObra>
   </section>;
 }
