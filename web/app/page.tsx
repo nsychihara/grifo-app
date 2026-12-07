@@ -151,8 +151,7 @@ function Inicio() {
 
   return <><header className="cabecalho-revista" data-secao={secaoAtual}>
     <button type="button" className="marca-revista" aria-label="Grifo, abrir diário" onClick={() => irPara("diario")}>
-      <img src="/grifo-marca.png" width={76} height={54} alt="" />
-      <strong>Grifo</strong>
+      <img src="/grifo-assinatura.png" width={120} height={48} alt="" />
     </button>
     <nav className="seletor-revista" aria-label="Seção">{(["livros", "filmes"] as const).map(s =>
     <button key={s} data-destino={s} aria-pressed={s === secaoAtual} onClick={evento => {

@@ -1,5 +1,6 @@
 import type { Obra } from "../catalogo";
 import { mesmoAutor } from "../autoria";
+import { edicaoDaCapa, isbnDeEdicao, paginasDaEdicao } from "../edicao-livro";
 import { normalizar, relevancia } from "./busca/relevancia";
 import { editorasBrasileiras, editorasDeReferencia } from "./autor/edicoes";
 
@@ -49,6 +50,8 @@ function mapearVolume(volume: Volume): Obra | null {
     detalhe: [info.authors?.join(", "), info.publishedDate?.slice(0, 4)].filter(Boolean).join(" · "),
     autores: info.authors,
     capa: capa?.replace(/^http:/, "https:"),
+    edicao: "google:" + volume.id,
+    paginas: paginasDaEdicao(info.pageCount),
     sinopse: info.description?.replace(/<\/?(?:p|div|br)\b[^>]*>/gi, "\n").replace(/<[^>]+>/g, "").trim() || undefined,
     media: info.averageRating,
   };
@@ -64,9 +67,13 @@ async function buscarVolumesGoogleBooks(q: string, prazo?: number) {
 export const derivados = /\b(?:resumo|analise|summary|analysis|sparknotes|study guide|guia de (?:estudo|leitura))\b/;
 export const especiais = /\b(?:quadrinhos|hq|graphic|colecionador|ilustrad[ao]|especial|adaptacao|box)\b/;
 
+function isbnDoVolume(volume: Volume) {
+  return volume.volumeInfo?.industryIdentifiers?.find(codigo => codigo.type?.startsWith("ISBN") && isbnDeEdicao.test(codigo.identifier ?? ""))?.identifier;
+}
+
 function capaDaOpenLibrary(volume: Volume) {
-  const isbn = volume.volumeInfo?.industryIdentifiers?.find(codigo => codigo.type?.startsWith("ISBN"))?.identifier;
-  return isbn && /^[\dX]+$/.test(isbn) ? `https://covers.openlibrary.org/b/isbn/${isbn}-L.jpg?default=false` : undefined;
+  const isbn = isbnDoVolume(volume);
+  return isbn ? `https://covers.openlibrary.org/b/isbn/${isbn}-L.jpg?default=false` : undefined;
 }
 
 export const isbnBrasileiro = (isbn = "") => /^(?:978)?(?:85|65)/.test(isbn);
@@ -74,17 +81,20 @@ export const isbnBrasileiro = (isbn = "") => /^(?:978)?(?:85|65)/.test(isbn);
 const edicaoBrasileira = (volume: Volume) => Number(volume.volumeInfo?.industryIdentifiers?.some(codigo =>
   codigo.type?.startsWith("ISBN") && isbnBrasileiro(codigo.identifier)) ?? false);
 
-export type EdicaoExterna = { titulos: string[]; autores: string[]; ano?: number; capa?: string; brasileira: boolean };
+export type EdicaoExterna = { titulos: string[]; autores: string[]; ano?: number; capa?: string; edicao?: string; isbns?: string[]; editoras?: string[]; brasileira: boolean };
 
 type Edicao = { obra: Obra; volume: Volume; posicao: number };
 
 const reduzidas = /\b(?:essencial|adaptad[ao]|recontad[ao]|condensad[ao]|resumid[ao]|para ocupados|para criancas|infantil|juvenil)\b/;
 const editoras = [editorasDeReferencia, ...editorasBrasileiras].map(grupo => grupo.map(normalizar));
 
-function nivelDaEditora(volume: Volume) {
-  const editora = ` ${normalizar(volume.volumeInfo?.publisher ?? "")} `;
-  const nivel = edicaoBrasileira(volume) ? editoras.findIndex(grupo => grupo.some(nome => editora.includes(` ${nome} `))) : -1;
+function nivelDoNome(nomes: string[]) {
+  const nivel = editoras.findIndex(grupo => grupo.some(nome => nomes.some(editora => ` ${normalizar(editora)} `.includes(` ${nome} `))));
   return nivel < 0 ? editoras.length : nivel;
+}
+
+function nivelDaEditora(volume: Volume) {
+  return edicaoBrasileira(volume) ? nivelDoNome([volume.volumeInfo?.publisher ?? ""]) : editoras.length;
 }
 
 function ordenarEdicoes<T extends { volume: Volume }>(edicoes: T[], comparar: (a: T, b: T) => number) {
@@ -119,7 +129,14 @@ function agruparVolumes(q: string, volumes: Volume[], edicoesExternas: EdicaoExt
     }
   });
 
-  return grupos.map(({ titulo, sobrenomes, edicoes }) => {
+  const semelhanca = ({ titulo, sobrenomes }: typeof grupos[number], externa: EdicaoExterna) =>
+    externa.autores.some(autor => sobrenomes.some(sobrenome => relevancia(sobrenome, normalizar(autor).split(" ").at(-1) ?? "") > 0)) ?
+      Math.max(...externa.titulos.filter(outro => especiais.test(titulo) === especiais.test(normalizar(outro)))
+        .map(outro => Math.max(relevancia(titulo, outro), relevancia(normalizar(outro), titulo)))) : 0;
+  const melhor = (externa: EdicaoExterna) => Math.max(...grupos.map(grupo => semelhanca(grupo, externa)));
+
+  return grupos.map(grupo => {
+    const { edicoes } = grupo;
     const ordenadas = ordenarEdicoes(edicoes, (a, b) => {
       const pais = edicaoBrasileira(b.volume) - edicaoBrasileira(a.volume);
       const capa = pesoDaCapa(b) - pesoDaCapa(a);
@@ -127,18 +144,23 @@ function agruparVolumes(q: string, volumes: Volume[], edicoesExternas: EdicaoExt
         (priorizarBrasileira ? pais || capa : capa || pais);
     });
     const autores = ordenadas.find(({ volume }) => volume.volumeInfo?.authors?.some(Boolean))?.volume.volumeInfo.authors;
-    const semelhanca = (externa: EdicaoExterna) => externa.autores.some(autor => sobrenomes.some(sobrenome =>
-      relevancia(sobrenome, normalizar(autor).split(" ").at(-1) ?? "") > 0)) ?
-      Math.max(...externa.titulos.filter(outro => especiais.test(titulo) === especiais.test(normalizar(outro)))
-        .map(outro => Math.max(relevancia(titulo, outro), relevancia(normalizar(outro), titulo)))) : 0;
-    const externa = edicoesExternas.filter(edicao => semelhanca(edicao) >= 3).sort((a, b) => semelhanca(b) - semelhanca(a))[0];
+    const externa = edicoesExternas.filter(edicao => semelhanca(grupo, edicao) >= Math.max(3, melhor(edicao)))
+      .sort((a, b) => semelhanca(grupo, b) - semelhanca(grupo, a))[0];
     const anos = [externa?.ano, ...edicoes.map(({ volume }) => volume.volumeInfo?.publishedDate?.slice(0, 4))].map(Number).filter(ano => ano > 0);
-    const capas = [...new Set([externa?.brasileira ? externa.capa : undefined, ...ordenadas.map(({ obra }) => obra.capa), externa?.capa,
+    const brasileiraDoGoogle = !!ordenadas[0].obra.capa && !!edicaoBrasileira(ordenadas[0].volume) &&
+      nivelDaEditora(ordenadas[0].volume) <= nivelDoNome(externa?.editoras ?? []);
+    const capas = [...new Set([externa?.brasileira && !brasileiraDoGoogle ? externa.capa : undefined, ...ordenadas.map(({ obra }) => obra.capa), externa?.capa,
       ...ordenadas.map(({ volume }) => capaDaOpenLibrary(volume))].filter(Boolean))];
+    const capaExterna = externa?.capa && externa.capa === capas[0];
+    const volumeDaCapa = ordenadas.find(({ obra }) => obra.capa === capas[0] && obra.capa)?.obra;
+    const edicao = capaExterna ? externa.edicao : volumeDaCapa?.edicao ?? edicaoDaCapa(capas[0]) ?? (!capas[0] ? ordenadas[0].obra.edicao : undefined);
+    const mesmoIsbn = capaExterna ? ordenadas.find(({ obra, volume }) => obra.paginas && volume.volumeInfo?.industryIdentifiers?.some(codigo =>
+      codigo.identifier && isbnDeEdicao.test(codigo.identifier) && externa.isbns?.includes(codigo.identifier))) : undefined;
     const obra: Obra = {
       ...ordenadas[0].obra,
       detalhe: [autores?.join(", "), anos.length ? Math.min(...anos) : undefined].filter(Boolean).join(" · "), autores,
       capa: capas[0], capaAlternativa: capas[1],
+      edicao, paginas: capaExterna ? mesmoIsbn?.obra.paginas : (capas[0] ? volumeDaCapa : ordenadas[0].obra)?.paginas,
       sinopse: ordenadas.find(({ obra }) => obra.sinopse)?.obra.sinopse,
       media: ordenadas.find(({ obra }) => obra.media !== undefined)?.obra.media,
     };
@@ -154,8 +176,10 @@ function agruparVolumes(q: string, volumes: Volume[], edicoesExternas: EdicaoExt
 
 export async function buscarGoogleBooks(q: string, externas: Promise<EdicaoExterna[]> = Promise.resolve([])) {
   const [volumes, edicoesExternas] = await Promise.all([buscarVolumesGoogleBooks(q), externas]);
-  return agruparVolumes(q, volumes, edicoesExternas).sort((a, b) => Number(a.rebaixado) - Number(b.rebaixado) || b.pontos - a.pontos ||
-    Number(b.portugues) - Number(a.portugues) || b.quantidade - a.quantidade || a.posicao - b.posicao)
+  const grupos = agruparVolumes(q, volumes, edicoesExternas);
+  const relevantes = grupos.filter(grupo => grupo.pontos > 0);
+  return (relevantes.length ? relevantes : grupos).sort((a, b) => Number(a.rebaixado) - Number(b.rebaixado) ||
+    Number(b.portugues) - Number(a.portugues) || b.pontos - a.pontos || b.quantidade - a.quantidade || a.posicao - b.posicao)
     .slice(0, 15).map(({ obra }) => obra);
 }
 
@@ -174,7 +198,9 @@ export async function buscarAutorNoGoogle(autor: string) {
 
 export async function detalharGoogleBooks(id: string) {
   const volume: Volume | null = await consultarGoogleBooks("/" + id);
-  return volume ? mapearVolume(volume) : null;
+  if (!volume) return null;
+  const obra = mapearVolume(volume);
+  return obra ? { ...obra, isbn: isbnDoVolume(volume) } : null;
 }
 
 export async function encontrarLivroNoGoogle(titulo: string, autor: string) {

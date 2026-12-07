@@ -1,4 +1,5 @@
 import { useContext, useEffect, useRef, useState } from "react";
+import { posicaoDoProgresso } from "./acompanhamento";
 import { Capa } from "./busca";
 import { selecao, type Obra, type Secao } from "./catalogo";
 import { ComentariosResenha } from "./comentarios";
@@ -47,6 +48,7 @@ export function PerfilPessoa({ usuario, secao, abrirMeuPerfil }: { usuario: stri
   const nome = nomeDe(pessoa);
   const resumo = resumir(dados.registros, dados.progressos, ano, dados.assistidos);
   const andamento = dados.progressos.filter(item => !item.concluido);
+  const paraDepois = livros ? dados.queroLer ?? [] : dados.watchlist;
   const registros = todos ? dados.registros : dados.registros.slice(0, 8);
   function abrirObra(item: Obra) {
     selecionar({ ...selecao[secao].find(local => local.id === item.id), ...item });
@@ -113,11 +115,11 @@ export function PerfilPessoa({ usuario, secao, abrirMeuPerfil }: { usuario: stri
           {andamento.length > 0 && <article><h2>{livros ? "Lendo agora" : "Assistindo agora"}</h2>
             {andamento.slice(0, 4).map(item => <button type="button" className="item-perfil" key={item.obra.id} onClick={() => abrirObra(item.obra)}>
               <Capa obra={item.obra} />
-              <span><b>{item.obra.titulo}</b><small>{livros ? "Página" : "Minuto"} {item.atual}{item.total ? " de " + item.total : ""}</small></span>
+              <span><b>{item.obra.titulo}</b><small>{posicaoDoProgresso(item, secao)}</small></span>
             </button>)}
           </article>}
-          {!livros && dados.watchlist.length > 0 && <article><h2>Watchlist</h2>
-            <ul className="grade-capas">{dados.watchlist.slice(0, 8).map(item => <li key={item.id}>
+          {paraDepois.length > 0 && <article><h2>{livros ? "Quero ler" : "Watchlist"}</h2>
+            <ul className="grade-capas">{paraDepois.slice(0, 8).map(item => <li key={item.id}>
               <button type="button" aria-label={"Abrir ficha de " + item.titulo} title={item.titulo} onClick={() => abrirObra(item)}><Capa obra={item} /></button>
             </li>)}</ul>
           </article>}

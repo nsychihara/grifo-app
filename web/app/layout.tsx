@@ -10,7 +10,7 @@ export default function Layout({ children }: { children: ReactNode }) {
     {children}
     <footer className="rodape">
       <div className="rodape-conteudo">
-        <div><strong>Grifo</strong><small>Diário de livros e filmes</small></div>
+        <div><img src="/grifo-assinatura.png" width={80} height={32} alt="Grifo" /><small>Diário de livros e filmes</small></div>
         <nav aria-label="Rodapé"><Link href="/about">About</Link>
           <a href="#topo">Voltar ao topo <span aria-hidden="true">↑</span></a></nav>
       </div>

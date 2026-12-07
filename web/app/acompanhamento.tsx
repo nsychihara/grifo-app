@@ -2,7 +2,7 @@ import { armazenamento } from "./armazenamento";
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { Capa } from "./busca";
 import type { Obra, Secao } from "./catalogo";
-import { limiteFavoritos, ordenarWatchlist, prefixoFavoritos, prefixoWatchlist, type ItemWatchlist } from "./chaves";
+import { limiteFavoritos, ordenarParaDepois, prefixoFavoritos, prefixoParaDepois, type ItemParaDepois } from "./chaves";
 import { Coracao } from "./icones";
 import { nomeDeTransicao, transicao } from "./transicao";
 
@@ -11,25 +11,26 @@ export type Progresso = { obra: Obra; atual: number; total: number | null; concl
 export function useAcompanhamento(secao: Secao) {
   const base = "grifo.acompanhamento.v1." + secao + ".";
   const prefixoFavorito = prefixoFavoritos(secao);
+  const prefixoDaLista = prefixoParaDepois(secao);
   const [favoritos, setFavoritos] = useState<Obra[]>([]);
-  const [watchlist, setWatchlist] = useState<Obra[]>([]);
+  const [listaParaDepois, setListaParaDepois] = useState<Obra[]>([]);
   const [progressos, setProgressos] = useState<Progresso[]>([]);
   const [aviso, setAviso] = useState("");
 
   function carregar() {
     const obras: Obra[] = [];
-    const paraAssistir: ItemWatchlist[] = [];
+    const paraDepois: ItemParaDepois[] = [];
     const andamento: Progresso[] = [];
     for (const chave of armazenamento.chaves()) {
       if (!chave.startsWith(base)) continue;
       const valor = armazenamento.getItem(chave);
       if (!valor) continue;
       if (chave.startsWith(prefixoFavorito)) obras.push(JSON.parse(valor));
-      if (chave.startsWith(prefixoWatchlist)) paraAssistir.push(JSON.parse(valor));
+      if (chave.startsWith(prefixoDaLista)) paraDepois.push(JSON.parse(valor));
       if (chave.startsWith(base + "progresso.")) andamento.push(JSON.parse(valor));
     }
     setFavoritos(obras.sort((a, b) => a.titulo.localeCompare(b.titulo, "pt-BR")));
-    setWatchlist(ordenarWatchlist(paraAssistir));
+    setListaParaDepois(ordenarParaDepois(paraDepois));
     setProgressos(andamento.sort((a, b) => a.obra.titulo.localeCompare(b.obra.titulo, "pt-BR")));
   }
 
@@ -44,12 +45,13 @@ export function useAcompanhamento(secao: Secao) {
     return () => { window.removeEventListener("storage", atualizar); window.removeEventListener("grifo-atualizado", atualizar); };
   }, [base]);
 
-  async function gravar(chave: string, valor: ItemWatchlist | Progresso | null) {
+  async function gravar(chave: string, valor: ItemParaDepois | Progresso | null, retirarDaLista?: string) {
     try {
-      if (valor === null) await armazenamento.gravar(base + chave, null);
-      else await armazenamento.gravar(base + chave, JSON.stringify(valor));
-      if (chave.startsWith("watchlist.")) window.dispatchEvent(new Event("grifo-atualizado"));
-      else transicao(carregar);
+      const dados: Record<string, string | null> = { [chave]: valor === null ? null : JSON.stringify(valor) };
+      if (retirarDaLista && armazenamento.getItem(retirarDaLista)) dados[retirarDaLista] = null;
+      await armazenamento.gravarDados(dados);
+      if (chave.startsWith(prefixoDaLista)) window.dispatchEvent(new Event("grifo-atualizado"));
+      else transicao(() => window.dispatchEvent(new Event("grifo-atualizado")));
       setAviso("");
       return true;
     } catch { setAviso("Não foi possível salvar a alteração neste navegador."); return false; }
@@ -63,9 +65,9 @@ export function useAcompanhamento(secao: Secao) {
     finally { window.dispatchEvent(new Event("grifo-atualizado")); }
   }
 
-  function alternarWatchlist(obra: Obra) {
-    const marcado = watchlist.some(item => item.id === obra.id);
-    return gravar("watchlist." + obra.id, marcado ? null : { ...obra, adicionadoEm: Date.now() });
+  function alternarParaDepois(obra: Obra) {
+    const chave = prefixoDaLista + obra.id;
+    return gravar(chave, armazenamento.getItem(chave) ? null : { ...obra, adicionadoEm: Date.now() });
   }
 
   function atualizarProgresso(item: Progresso) {
@@ -73,10 +75,12 @@ export function useAcompanhamento(secao: Secao) {
     const anos = new Set(anterior?.anosConcluidos);
     if (item.concluido && !anterior?.concluido) anos.add(new Date().getFullYear());
     const conclusaoSemData = anterior?.conclusaoSemData || (anterior?.concluido && !anterior.anosConcluidos);
-    return gravar("progresso." + item.obra.id, { ...item, anosConcluidos: [...anos], conclusaoSemData });
+    const iniciarLeitura = secao === "livros" && (!anterior || anterior.concluido);
+    return gravar(base + "progresso." + item.obra.id, { ...item, anosConcluidos: [...anos], conclusaoSemData },
+      iniciarLeitura ? prefixoDaLista + item.obra.id : undefined);
   }
 
-  return { favoritos, watchlist, progressos, aviso, favoritar, alternarWatchlist, atualizarProgresso };
+  return { favoritos, listaParaDepois, progressos, aviso, favoritar, alternarParaDepois, atualizarProgresso };
 }
 
 export function BotaoFavoritos({ obra, favoritos, favoritar }: {
@@ -149,8 +153,9 @@ export function BotaoFavoritos({ obra, favoritos, favoritar }: {
   </>;
 }
 
-export function BotaoWatchlist({ marcado, alternar }: { marcado: boolean; alternar: () => Promise<boolean> }) {
+export function BotaoParaDepois({ secao, marcado, alternar }: { secao: Secao; marcado: boolean; alternar: () => Promise<boolean> }) {
   const [salvando, setSalvando] = useState(false);
+  const nome = secao === "livros" ? "Quero ler" : "Watchlist";
 
   async function salvar() {
     setSalvando(true);
@@ -158,30 +163,84 @@ export function BotaoWatchlist({ marcado, alternar }: { marcado: boolean; altern
     finally { setSalvando(false); }
   }
 
-  return <button type="button" aria-label="Watchlist" title={marcado ? "Remover da Watchlist" : "Adicionar à Watchlist"}
+  return <button type="button" aria-label={nome} title={marcado ? "Remover da lista " + nome : "Adicionar à lista " + nome}
     aria-pressed={marcado} aria-disabled={salvando}
     onClick={() => { if (!salvando) void salvar(); }}>
-    {marcado ? "✓ Na Watchlist" : "+ Watchlist"}
+    {secao === "livros" ? (marcado ? "✓ Quero ler" : "Quero ler") : (marcado ? "✓ Na Watchlist" : "+ Watchlist")}
   </button>;
+}
+
+export function BotaoQueroLer({ obra }: { obra: Obra }) {
+  const { listaParaDepois, alternarParaDepois, aviso } = useAcompanhamento("livros");
+  return <>
+    <BotaoParaDepois secao="livros" marcado={listaParaDepois.some(item => item.id === obra.id)} alternar={() => alternarParaDepois(obra)} />
+    {aviso && <p role="alert">{aviso}</p>}
+  </>;
 }
 
 function tempo(minutos: number) {
   return Math.floor(minutos / 60) + ":" + String(minutos % 60).padStart(2, "0");
 }
 
+export function posicaoDoProgresso(item: Progresso, secao: Secao) {
+  const livro = secao === "livros";
+  if (livro && item.atual === 0) return "Página não informada";
+  return (livro ? "Página " : "Minuto ") + item.atual + (item.total ? " de " + item.total : "");
+}
+
+export function EditorProgresso({ obra, item, secao, totalSugerido, atualizar, fechar }: {
+  obra: Obra; item?: Progresso; secao: Secao; totalSugerido?: number; atualizar: (item: Progresso) => Promise<boolean>; fechar: () => void;
+}) {
+  const [erro, setErro] = useState("");
+  const [salvando, setSalvando] = useState(false);
+  const [totalDigitado, setTotalDigitado] = useState<string>();
+  const livro = secao === "livros";
+  const totalInicial = item?.total || (totalSugerido && totalSugerido >= (item?.atual ?? 0) ? totalSugerido : "");
+
+  async function salvar(evento: FormEvent<HTMLFormElement>) {
+    evento.preventDefault();
+    if (salvando) return;
+    const dados = new FormData(evento.currentTarget);
+    const atual = Number(dados.get("atual"));
+    const total = dados.get("total") ? Number(dados.get("total")) : null;
+    if (!Number.isSafeInteger(atual) || (total !== null && !Number.isSafeInteger(total))) {
+      setErro("Informe números inteiros válidos.");
+      return;
+    }
+    if (total !== null && atual > total) {
+      setErro(livro ? "A página atual não pode passar do total de páginas." : "O minuto atual não pode passar do total de minutos.");
+      return;
+    }
+    setErro("");
+    setSalvando(true);
+    const salvo = await atualizar({ obra, atual, total, concluido: atual === total });
+    setSalvando(false);
+    if (salvo) fechar();
+    else setErro("Não foi possível salvar o progresso. Tente novamente.");
+  }
+
+  return <form onSubmit={salvar} onChange={() => setErro("")} className="editar-progresso">
+    <label>{livro ? "Página atual" : "Minuto atual"}<input autoFocus name="atual" type="number" min={livro ? 1 : 0} step="1" required
+      defaultValue={livro && item?.atual === 0 ? "" : item?.atual ?? ""} readOnly={salvando} /></label>
+    <label>Total de {livro ? "páginas" : "minutos"} (opcional)<input name="total" type="number" min="1" step="1"
+      value={totalDigitado ?? totalInicial} onChange={evento => setTotalDigitado(evento.target.value)} readOnly={salvando} /></label>
+    {erro && <p role="alert">{erro}</p>}
+    <div className="acoes"><button type="button" disabled={salvando} onClick={fechar}>Cancelar</button>
+      <button className="principal" disabled={salvando}>{salvando ? "Salvando…" : "Salvar progresso"}</button></div>
+  </form>;
+}
+
 export function CartaoProgresso({ item, secao, atualizar, abrir }: {
   item: Progresso; secao: Secao; atualizar: (item: Progresso) => Promise<boolean>; abrir: (obra: Obra) => void;
 }) {
   const [editando, editar] = useState(false);
-  const [erro, setErro] = useState("");
   const [cenaComErro, marcarCenaComErro] = useState(false);
   const livro = secao === "livros";
-  const unidade = livro ? "páginas" : "minutos";
   const emQuadro = !livro && !item.concluido;
   const cena = emQuadro && !cenaComErro ? item.obra.imagemDestaque : undefined;
   const fracao = item.concluido ? 1 : item.total ? Math.min(1, item.atual / item.total) : 0;
   const posicao = item.concluido ? (livro ? "Leitura concluída" : "Filme concluído") :
-    (livro ? "Página " : "Minuto ") + item.atual + (item.total ? " de " + item.total : "");
+    posicaoDoProgresso(item, secao);
   const marcador = (item.total || item.concluido) && <span className="marcador" role="progressbar" aria-label={"Progresso de " + item.obra.titulo}
     aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(fracao * 100)} aria-valuetext={posicao}
     style={{ "--alvo": fracao * 100 + "%" } as CSSProperties}><span /></span>;
@@ -196,18 +255,6 @@ export function CartaoProgresso({ item, secao, atualizar, abrir }: {
     </div>}
   </div>;
 
-  async function salvar(evento: FormEvent<HTMLFormElement>) {
-    evento.preventDefault();
-    const dados = new FormData(evento.currentTarget);
-    const atual = Number(dados.get("atual"));
-    const total = dados.get("total") ? Number(dados.get("total")) : null;
-    if (total !== null && atual > total) {
-      setErro("A posição precisa ser menor ou igual ao total.");
-      return;
-    }
-    if (await atualizar({ ...item, atual, total, concluido: atual === total })) editar(false);
-  }
-
   return <article className={emQuadro ? "andamento em-quadro" : "andamento"} style={{ viewTransitionName: nomeDeTransicao("andamento", item.obra.id) }}>
     <div className="quadro-andamento">
       {cena ? <img src={cena} alt="" onError={() => marcarCenaComErro(true)} /> : <Capa obra={item.obra} />}
@@ -215,13 +262,8 @@ export function CartaoProgresso({ item, secao, atualizar, abrir }: {
       {emQuadro && legenda}
     </div>
     {!emQuadro && legenda}
-    {editando ? <form onSubmit={salvar} className="editar-progresso">
-      <label>{livro ? "Página atual" : "Minuto atual"}<input autoFocus name="atual" type="number" min="0" step="1" required defaultValue={item.atual} /></label>
-      <label>Total de {unidade} (opcional)<input name="total" type="number" min="1" step="1" defaultValue={item.total ?? ""} /></label>
-      {erro && <p role="alert">{erro}</p>}
-      <div className="acoes"><button type="button" onClick={() => editar(false)}>Cancelar</button><button className="principal">Salvar progresso</button></div>
-    </form> : <div className="controles">
-      <button onClick={() => { editar(true); setErro(""); }}>{item.concluido ? "Revisar progresso" : "Atualizar progresso"}</button>
+    {editando ? <EditorProgresso obra={item.obra} item={item} secao={secao} atualizar={atualizar} fechar={() => editar(false)} /> : <div className="controles">
+      <button onClick={() => editar(true)}>{item.concluido ? "Revisar progresso" : "Atualizar progresso"}</button>
       {!item.concluido && <button onClick={() => atualizar({ ...item, atual: item.total ?? item.atual, concluido: true })}>Concluir</button>}
     </div>}
   </article>;

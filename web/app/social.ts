@@ -12,7 +12,7 @@ export type PerfilPublico = {
   pessoa: Pessoa; bio: string; seguidores: number; seguindo: number; visivel: boolean;
   registros: (Registro & { curtidas: number; curti: boolean })[];
   favoritos: Obra[]; progressos: { obra: Obra; atual: number; total: number | null; concluido: boolean; anosConcluidos?: number[]; conclusaoSemData?: boolean }[];
-  watchlist: Obra[]; assistidos: Obra[]; listas: { id: string; nome: string; obras: Obra[] }[]; meta: number | null;
+  queroLer: Obra[]; watchlist: Obra[]; assistidos: Obra[]; listas: { id: string; nome: string; obras: Obra[] }[]; meta: number | null;
 };
 
 const reservados = new Set(["grifo", "admin", "administrador", "about", "sobre", "api", "suporte", "ajuda", "contato", "perfil", "perfis",

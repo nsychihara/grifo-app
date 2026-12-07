@@ -3,7 +3,7 @@ import { promisify } from "node:util";
 import { del, put } from "@vercel/blob";
 import { NextRequest } from "next/server";
 import type { PoolClient } from "pg";
-import { chaveDoGrifo, chaveOrdemFavoritos, lerOrdemFavoritos, podeGravarFavoritos, prefixoAssistidos, prefixoFavoritos, prefixoOrdemFavoritos, prefixoWatchlist } from "../../chaves";
+import { chaveDoGrifo, chaveOrdemFavoritos, lerOrdemFavoritos, podeGravarFavoritos, prefixoAssistidos, prefixoFavoritos, prefixoOrdemFavoritos, prefixoQueroLer, prefixoWatchlist } from "../../chaves";
 import type { Secao } from "../../catalogo";
 import { normalizarUsuario, problemaNoUsuario } from "../../social";
 import { contarNovidades, prefixoRegistro } from "../social/consultas";
@@ -55,6 +55,8 @@ function valorValido(chave: string, valor: string) {
       (item.anosConcluidos == null || Array.isArray(item.anosConcluidos) && item.anosConcluidos.every(Number.isSafeInteger));
     if (chave.startsWith(prefixoWatchlist) && item.adicionadoEm !== undefined)
       return Number.isSafeInteger(item.adicionadoEm) && item.adicionadoEm > 0;
+    if (chave.startsWith(prefixoQueroLer))
+      return chave === prefixoQueroLer + obra.id && Number.isSafeInteger(item.adicionadoEm) && item.adicionadoEm > 0;
     if (chave.startsWith(prefixoAssistidos)) return chave === prefixoAssistidos + obra.id;
     return true;
   } catch { return false; }

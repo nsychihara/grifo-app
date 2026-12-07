@@ -1,7 +1,7 @@
 import { useState, type CSSProperties, type FormEvent } from "react";
 import { armazenamento } from "./armazenamento";
 import { BotaoAssisti } from "./assisti";
-import { BotaoFavoritos, BotaoWatchlist, useAcompanhamento } from "./acompanhamento";
+import { BotaoFavoritos, BotaoParaDepois, EditorProgresso, posicaoDoProgresso, useAcompanhamento } from "./acompanhamento";
 import type { Obra, Registro, Secao } from "./catalogo";
 import { DestinoLista, Ficha } from "./detalhes";
 import { prefixoDiario } from "./registros";
@@ -27,9 +27,11 @@ export function FichaDoDiario({ obra, secao, acompanhamento, registros, fechar, 
 }) {
   const [nota, setNota] = useState(0);
   const [erro, setErro] = useState("");
+  const [editandoLeitura, editarLeitura] = useState(false);
   const livro = secao === "livros";
-  const { favoritos, watchlist, progressos, favoritar, alternarWatchlist, atualizarProgresso } = acompanhamento;
+  const { favoritos, listaParaDepois, progressos, favoritar, alternarParaDepois, atualizarProgresso } = acompanhamento;
   const progresso = progressos.find(item => item.obra.id === obra.id);
+  const lendo = progresso && !progresso.concluido;
 
   async function salvar(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault();
@@ -42,20 +44,22 @@ export function FichaDoDiario({ obra, secao, acompanhamento, registros, fechar, 
     transicao(() => { window.dispatchEvent(new Event("grifo-atualizado")); avisar("Registro salvo no diário."); });
   }
 
-  return <>
-    <Ficha key={obra.id} obra={obra} secao={secao} mostrarAssisti={false} priorizarCapa={priorizarCapa} />
-    <div className={livro ? "controles" : "controles acoes-filme"} key={`controles-${obra.id}`}>
+  return <Ficha key={obra.id} obra={obra} secao={secao} mostrarAssisti={false} priorizarCapa={priorizarCapa} acoes={<>
       {!livro && <BotaoAssisti obra={obra} />}
       <BotaoFavoritos obra={obra} favoritos={favoritos} favoritar={favoritar} />
-      {livro ? <button type="button" disabled={!!progresso && !progresso.concluido}
-        onClick={() => { fechar(); void atualizarProgresso({ obra, atual: 0, total: progresso?.total ?? null, concluido: false }); }}>
-        {progresso && !progresso.concluido ? "Em andamento" : "Estou lendo"}
-      </button> : <BotaoWatchlist marcado={watchlist.some(item => item.id === obra.id)} alternar={() => alternarWatchlist(obra)} />}
-    </div>
-    {acompanhamento.aviso && <p role="alert">{acompanhamento.aviso}</p>}
+      {livro ? <>
+        <button type="button" aria-expanded={editandoLeitura} onClick={() => editarLeitura(!editandoLeitura)}>
+          {lendo ? "Atualizar página" : "Estou lendo"}
+        </button>
+        {progresso && <small role="status">{progresso.concluido ? "Leitura concluída" : posicaoDoProgresso(progresso, secao)}</small>}
+      </> : <BotaoParaDepois secao={secao} marcado={listaParaDepois.some(item => item.id === obra.id)} alternar={() => alternarParaDepois(obra)} />}
+    </>} rodape={paginas => <>
+    {editandoLeitura && <EditorProgresso obra={obra} item={progresso?.concluido ? { ...progresso, atual: 0 } : progresso}
+      secao={secao} totalSugerido={paginas} atualizar={atualizarProgresso} fechar={() => editarLeitura(false)} />}
+    {!editandoLeitura && acompanhamento.aviso && <p role="alert">{acompanhamento.aviso}</p>}
     <DestinoLista obra={obra} secao={secao} />
     <form onSubmit={salvar}><h3>Registrar no diário</h3><fieldset className="avaliar"><legend>Sua nota<small>{nota ? nota + " de 5 · " + rotulosDaNota[nota - 1] : "Escolha de 1 a 5"}</small></legend>
       <div className="escala-nota">{[1,2,3,4,5].map(n => <label key={n} className="estrela" data-ativa={n <= nota} style={{ "--i": n } as CSSProperties}><input type="radio" name="nota" required aria-label={n + " de 5, " + rotulosDaNota[n - 1]} checked={nota === n} onChange={() => setNota(n)} /><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d={desenhoDaEstrela} /></svg></span></label>)}</div></fieldset>
     <label>Sua resenha<textarea name="resenha" rows={5} placeholder="O que ficou com você?" /></label>
-    <p role="alert">{erro}</p><div className="acoes"><button type="button" onClick={() => fechar()}>Cancelar</button><button className="principal">Salvar no diário</button></div></form></>;
+    <p role="alert">{erro}</p><div className="acoes"><button type="button" onClick={() => fechar()}>Cancelar</button><button className="principal">Salvar no diário</button></div></form></>} />;
 }

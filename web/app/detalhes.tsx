@@ -1,10 +1,12 @@
 import { useContext, useEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
 import Link from "next/link";
+import { BotaoQueroLer } from "./acompanhamento";
 import { BotaoAssisti } from "./assisti";
 import { autorDoEndereco, autoresDaObra, enderecoDoAutor } from "./autoria";
 import { Capa } from "./busca";
 import { ComentariosResenha } from "./comentarios";
 import { PerfilDaConta } from "./conta";
+import { edicaoDaCapa, idEdicaoGoogle, paginasDaEdicao } from "./edicao-livro";
 import { criarLista, guardarNaLista, lerListas } from "./listas";
 import { selecao, type Obra, type Secao } from "./catalogo";
 import { Avatar, Curtir } from "./pessoas";
@@ -92,20 +94,25 @@ export function PainelObra({ modal, aoFechar, children, rotulo = "registrar" }: 
   </dialog>;
 }
 
-export function Ficha({ obra, secao, mostrarAssisti = true, priorizarCapa = false, acoes }: {
-  obra: Obra; secao: Secao; mostrarAssisti?: boolean; priorizarCapa?: boolean; acoes?: ReactNode;
+export function Ficha({ obra, secao, mostrarAssisti = true, priorizarCapa = false, acoes, rodape }: {
+  obra: Obra; secao: Secao; mostrarAssisti?: boolean; priorizarCapa?: boolean; acoes?: ReactNode; rodape?: (paginas?: number) => ReactNode;
 }) {
-  const [dados, definir] = useState<Partial<Obra> & { fonte?: string; direcao?: string[]; elenco?: string[]; ondeAssistir?: { tipo: string; servicos: { nome: string; logo: string }[] }[] }>({});
+  const [dados, definir] = useState<Partial<Obra> & { paginasEdicao?: number; fonte?: string; direcao?: string[]; elenco?: string[]; ondeAssistir?: { tipo: string; servicos: { nome: string; logo: string }[] }[] }>({});
   const [carregando, carregar] = useState(true);
-  const autores = secao === "livros" ? autoresDaObra(obra) : [];
+  const livro = secao === "livros";
+  const autores = livro ? autoresDaObra(obra) : [];
   const [credito, ano] = obra.detalhe.split(" · ");
   const autor = autores[0] ?? credito;
+  const edicao = livro ? obra.edicao ?? edicaoDaCapa(obra.capa) ?? (!obra.capa && idEdicaoGoogle.test(obra.id) ? obra.id : undefined) : undefined;
+  const paginasCatalogadas = livro ? paginasDaEdicao(obra.paginas) : undefined;
+  const edicaoParaConsultar = paginasCatalogadas ? undefined : edicao;
   useEffect(() => {
     const controle = new AbortController();
     async function buscar() {
       try {
         const parametros = new URLSearchParams({ id: obra.id });
-        if (secao === "livros") { parametros.set("titulo", obra.titulo); parametros.set("autor", autor); }
+        if (livro) { parametros.set("titulo", obra.titulo); parametros.set("autor", autor); }
+        if (edicaoParaConsultar) parametros.set("edicao", edicaoParaConsultar);
         const resposta = await fetch("/api/detalhe?" + parametros, {signal: controle.signal});
         if (resposta.ok) {
           const resultado = await resposta.json();
@@ -115,12 +122,13 @@ export function Ficha({ obra, secao, mostrarAssisti = true, priorizarCapa = fals
     }
     buscar();
     return () => controle.abort();
-  }, [obra.id, obra.titulo, autor, secao]);
-  const capaPrincipal = priorizarCapa ? obra.capa : undefined;
+  }, [obra.id, obra.titulo, autor, livro, edicaoParaConsultar]);
+  const capaPrincipal = priorizarCapa || edicao || paginasCatalogadas ? obra.capa : undefined;
   const capaAlternativa = capaPrincipal
     ? [obra.capaAlternativa, dados.capa, dados.capaAlternativa].find(capa => capa && capa !== capaPrincipal)
     : dados.capaAlternativa ?? (dados.capa && dados.capa !== obra.capa ? obra.capa : obra.capaAlternativa);
   const ficha = { ...obra, ...dados, capa: capaPrincipal ?? dados.capa ?? obra.capa, capaAlternativa };
+  const paginas = livro ? paginasCatalogadas ?? paginasDaEdicao(edicao ? dados.paginasEdicao : ficha.capa === dados.capa ? dados.paginas : undefined) : undefined;
   const sinopseDoGrifo = selecao.livros.find(local => local.id === obra.id)?.sinopse;
   const fonte = dados.media !== undefined && dados.fonte ? dados.fonte : secao === "filmes" ? "TMDB" : obra.id.startsWith("google:") ? "Google Books" : "Open Library";
   const exibirAssisti = secao === "filmes" && mostrarAssisti;
@@ -138,6 +146,7 @@ export function Ficha({ obra, secao, mostrarAssisti = true, priorizarCapa = fals
           window.scrollTo(0, 0);
         }}>{nome}</Link></span>;
       })}{ano && " · " + ano}</p> : <p>{[obra.detalhe, dados.direcao?.join(" e ")].filter(Boolean).join(" · ")}</p>}
+      {paginas && <small>{paginas.toLocaleString("pt-BR")} {paginas === 1 ? "página" : "páginas"}</small>}
       {dados.elenco?.length > 0 && <p>{dados.elenco.join(", ")}</p>}<small>{typeof ficha.media === "number" ?
         "★ " + ficha.media.toLocaleString("pt-BR", {maximumFractionDigits:1}) + " / 5 · " + fonte :
         carregando ? "Consultando nota média…" : "Nota média indisponível"}</small>
@@ -152,10 +161,12 @@ export function Ficha({ obra, secao, mostrarAssisti = true, priorizarCapa = fals
       {dados.ondeAssistir && <small className="fonte-streaming">Dados de JustWatch</small>}
     </section>}
     <QuemVoceSegue obra={obra} />
-    {(exibirAssisti || acoes) && <div className="controles">
+    {(livro || exibirAssisti || acoes) && <div className={!livro && !mostrarAssisti ? "controles acoes-filme" : "controles"}>
       {exibirAssisti && <BotaoAssisti key={obra.id} obra={obra} />}
+      {livro && <BotaoQueroLer key={obra.id} obra={obra} />}
       {acoes}
     </div>}
+    {rodape?.(paginas)}
   </>;
 }
 

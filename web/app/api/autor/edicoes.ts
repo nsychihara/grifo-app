@@ -19,7 +19,7 @@ const titulosDePauloCoelho = new Map([
 export const edicoesConfirmadas = [
   { autor: "Paulo Coelho", chave: "/works/OL796601W", titulo: "Onze minutos", capa: "https://covers.openlibrary.org/b/isbn/9788584390748-L.jpg?default=false" },
   { autor: "Paulo Coelho", chave: "/works/OL796480W", titulo: "Brida", capa: "https://covers.openlibrary.org/b/isbn/9788584390694-L.jpg?default=false" },
-  { autor: "Paulo Coelho", chave: "/works/OL796600W", titulo: "O Zahir", capa: "https://ciadasletras.vtexassets.com/arquivos/ids/191605/cdl-9788584391455.jpg" },
+  { autor: "Paulo Coelho", chave: "/works/OL796600W", titulo: "O Zahir", capa: "https://ciadasletras.vtexassets.com/arquivos/ids/191605/cdl-9788584391455.jpg", edicao: "isbn:9788584391455" },
   { autor: "J. K. Rowling", chave: "/works/OL82586W", titulo: "Harry Potter e as Relíquias da Morte", capa: "https://covers.openlibrary.org/b/isbn/9788532522610-L.jpg?default=false" },
 ];
 

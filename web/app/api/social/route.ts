@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { chaveOrdemFavoritos, lerOrdemFavoritos, marcacaoAntiga, ordenarWatchlist, prefixoAssistidos, prefixoFavoritos, prefixoWatchlist, type ItemWatchlist } from "../../chaves";
+import { chaveOrdemFavoritos, lerOrdemFavoritos, marcacaoAntiga, ordenarParaDepois, prefixoAssistidos, prefixoFavoritos, prefixoParaDepois, type ItemParaDepois } from "../../chaves";
 import type { Obra, Registro, Secao } from "../../catalogo";
 import { limiteComentario, normalizarUsuario, problemaNoUsuario } from "../../social";
 import { banco } from "../conta/banco";
@@ -32,7 +32,7 @@ async function perfil(eu: number | null, usuario: string, secao: Secao, ano: num
   const topo = await cabecalho(eu, usuario);
   if (!topo) return;
   const {conta, ...dados} = topo;
-  if (!topo.visivel) return {...dados, registros: [], favoritos: [], progressos: [], watchlist: [], assistidos: [], listas: [], meta: null};
+  if (!topo.visivel) return {...dados, registros: [], favoritos: [], progressos: [], queroLer: [], watchlist: [], assistidos: [], listas: [], meta: null};
   const db = banco();
   const [{rows: itens}, {rows: curtidas}] = await Promise.all([
     db.query<{chave:string; valor:string}>("SELECT chave,valor FROM itens WHERE conta=$1 AND valor IS NOT NULL", [conta]),
@@ -41,10 +41,11 @@ async function perfil(eu: number | null, usuario: string, secao: Secao, ano: num
   ]);
   const curtidasPorRegistro = new Map(curtidas.map(linha => [linha.registro, linha]));
   const favorito = prefixoFavoritos(secao);
+  const prefixoDaLista = prefixoParaDepois(secao);
   const progresso = "grifo.acompanhamento.v1." + secao + ".progresso.";
   const lista = "grifo.listas.v1." + secao + ".";
   const listas = new Map<string, {id:string; nome:string; obras:Obra[]}>();
-  const watchlist: ItemWatchlist[] = [];
+  const paraDepois: ItemParaDepois[] = [];
   const resultado = {...dados, registros: [] as (Registro & {curtidas:number; curti:boolean})[], favoritos: [] as Obra[],
     progressos: [] as unknown[], assistidos: [] as Obra[], meta: null as number | null};
   let ordem: string[] = [];
@@ -57,7 +58,7 @@ async function perfil(eu: number | null, usuario: string, secao: Secao, ano: num
       resultado.registros.push({...registro, curtidas: curtida?.total ?? 0, curti: curtida?.curti ?? false});
     } else if (chave.startsWith(favorito)) resultado.favoritos.push(JSON.parse(valor));
     else if (chave.startsWith(progresso)) resultado.progressos.push(JSON.parse(valor));
-    else if (secao === "filmes" && chave.startsWith(prefixoWatchlist)) watchlist.push(JSON.parse(valor));
+    else if (chave.startsWith(prefixoDaLista)) paraDepois.push(JSON.parse(valor));
     else if (secao === "filmes" && chave.startsWith(prefixoAssistidos)) resultado.assistidos.push(JSON.parse(valor));
     else if (chave === chaveOrdemFavoritos(secao)) ordem = lerOrdemFavoritos(valor) ?? [];
     else if (chave === "grifo.meta.v1." + secao + "." + ano) resultado.meta = Number(valor);
@@ -73,7 +74,9 @@ async function perfil(eu: number | null, usuario: string, secao: Secao, ano: num
   resultado.registros.sort((a, b) => b.data.localeCompare(a.data));
   resultado.favoritos.sort((a, b) => a.titulo.localeCompare(b.titulo, "pt-BR"))
     .sort((a, b) => (posicoes.get(a.id) ?? posicoes.size) - (posicoes.get(b.id) ?? posicoes.size));
-  return {...resultado, watchlist: ordenarWatchlist(watchlist), listas: [...listas.values()].filter(item => item.nome).sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"))};
+  const ordenadas = ordenarParaDepois(paraDepois);
+  return {...resultado, queroLer: secao === "livros" ? ordenadas : [], watchlist: secao === "filmes" ? ordenadas : [],
+    listas: [...listas.values()].filter(item => item.nome).sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"))};
 }
 
 export async function GET(req: NextRequest) {

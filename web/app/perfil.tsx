@@ -1,7 +1,7 @@
 import { armazenamento } from "./armazenamento";
 import { PerfilDaConta } from "./conta";
 import { useContext, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
-import { BotaoWatchlist, useAcompanhamento } from "./acompanhamento";
+import { BotaoParaDepois, EditorProgresso, posicaoDoProgresso, useAcompanhamento } from "./acompanhamento";
 import { useFilmesVistos } from "./assisti";
 import { Capa } from "./busca";
 import { lerRegistros, resumir } from "./registros";
@@ -9,6 +9,7 @@ import { selecao, type Obra, type Registro, type Secao } from "./catalogo";
 import { ComentariosResenha } from "./comentarios";
 import { Ficha, PainelObra } from "./detalhes";
 import { FavoritosPerfil } from "./favoritos-perfil";
+import { FichaDoDiario } from "./ficha-diario";
 import { LinkAssistidos } from "./lista-assistidos";
 import { CampoUsuario, ListaPessoas, OpcaoPrivado } from "./pessoas";
 import { abrirPessoa, compartilhar, consultar } from "./social";
@@ -66,27 +67,33 @@ function AtividadeRecente({ secao, registros, abrirDiario }: { secao: Secao; reg
   </article>;
 }
 
-function Watchlist({ watchlist, alternarWatchlist, aviso }: Pick<ReturnType<typeof useAcompanhamento>, "watchlist" | "alternarWatchlist" | "aviso">) {
+function ListaParaDepois({ secao, acompanhamento }: { secao: Secao; acompanhamento: ReturnType<typeof useAcompanhamento> }) {
+  const { listaParaDepois, alternarParaDepois, aviso } = acompanhamento;
   const [obra, selecionar] = useState<Obra>();
+  const [mensagem, avisar] = useState("");
   const modal = useRef<HTMLDialogElement>(null);
   const titulo = useRef<HTMLHeadingElement>(null);
-  const marcado = watchlist.some(item => item.id === obra?.id);
+  const livros = secao === "livros";
+  const marcado = listaParaDepois.some(item => item.id === obra?.id);
 
-  return <article className="watchlist-perfil" aria-labelledby="titulo-watchlist">
-    <h2 id="titulo-watchlist" tabIndex={-1} ref={titulo}>Watchlist</h2>
-    {watchlist.length === 0 ? <p className="vazio">Use “+ Watchlist” na ficha de um filme para guardar aqui o que quer ver depois.</p> :
-      <ul>{watchlist.map(item => <li key={item.id}>
+  return <article className="lista-para-depois" aria-labelledby="titulo-para-depois">
+    <h2 id="titulo-para-depois" tabIndex={-1} ref={titulo}>{livros ? "Quero ler" : "Watchlist"}</h2>
+    {mensagem && <p role="status">{mensagem}</p>}
+    {listaParaDepois.length === 0 ? <p className="vazio">{livros ? "Use “Quero ler” na ficha de um livro para guardá-lo aqui." :
+      "Use “+ Watchlist” na ficha de um filme para guardar aqui o que quer ver depois."}</p> :
+      <ul>{listaParaDepois.map(item => <li key={item.id}>
         <button type="button" className="item-perfil" aria-label={"Ver ficha de " + item.titulo} aria-haspopup="dialog"
-          onClick={() => { selecionar({ ...selecao.filmes.find(local => local.id === item.id), ...item }); modal.current?.showModal(); }}>
+          onClick={() => { avisar(""); selecionar({ ...selecao[secao].find(local => local.id === item.id), ...item }); modal.current?.showModal(); }}>
           <Capa obra={item} /><span><b>{item.titulo}</b><small>{item.detalhe}</small></span>
-          <span className="seta-watchlist" aria-hidden="true">›</span>
+          <span className="seta-para-depois" aria-hidden="true">›</span>
         </button>
       </li>)}</ul>}
-    <PainelObra modal={modal} aoFechar={() => { if (!marcado) titulo.current?.focus(); selecionar(undefined); }}>{obra && <>
-      <Ficha key={obra.id} secao="filmes" obra={obra} />
-      <div className="controles"><BotaoWatchlist key={obra.id} marcado={marcado} alternar={() => alternarWatchlist(obra)} /></div>
+    <PainelObra modal={modal} aoFechar={() => { if (!marcado) titulo.current?.focus(); selecionar(undefined); }}>{obra && (livros ?
+      <FichaDoDiario key={obra.id} obra={obra} secao={secao} acompanhamento={acompanhamento} fechar={() => modal.current?.close()} avisar={avisar} /> : <>
+      <Ficha key={obra.id} secao={secao} obra={obra} />
+      <div className="controles"><BotaoParaDepois secao={secao} marcado={marcado} alternar={() => alternarParaDepois(obra)} /></div>
       {aviso && <p role="alert">{aviso}</p>}
-    </>}</PainelObra>
+    </>)}</PainelObra>
   </article>;
 }
 
@@ -145,6 +152,7 @@ export function Perfil({ secao, abrirDiario }: { secao: Secao; abrirDiario: () =
   const padrao = livros ? 24 : 100;
   const [meta, setMeta] = useState(padrao);
   const [editando, editar] = useState(false);
+  const [leituraEmEdicao, editarLeitura] = useState<string>();
   const [aviso, setAviso] = useState("");
   const [registros, setRegistros] = useState<Registro[]>([]);
   const acompanhamento = useAcompanhamento(secao);
@@ -220,7 +228,7 @@ export function Perfil({ secao, abrirDiario }: { secao: Secao; abrirDiario: () =
       {lista && perfil?.usuario && <ListaPessoas usuario={perfil.usuario} tipo={lista} proprio aoFechar={() => abrirLista(undefined)} />}
       {avisoPerfil && <p role="status">{avisoPerfil}</p>}
       {conta.importar && <div className="importar-perfil">
-        <p>Este navegador tem dados fora da sua conta, como registros, favoritos e filmes na Watchlist. Itens já existentes na conta são preservados.</p>
+        <p>Este navegador tem dados fora da sua conta, como registros, favoritos e itens das listas Quero ler e Watchlist. Itens já existentes na conta são preservados.</p>
         <div className="controles"><button disabled={conta.ocupado} onClick={conta.importar}>Importar dados deste navegador</button></div>
       </div>}
     </div>}
@@ -254,15 +262,28 @@ export function Perfil({ secao, abrirDiario }: { secao: Secao; abrirDiario: () =
     <div className="atividade-perfil">
       <AtividadeRecente secao={secao} registros={registros} abrirDiario={abrirDiario} />
       <div>
-        {!livros && <Watchlist {...acompanhamento} />}
+        {!livros && <ListaParaDepois secao={secao} acompanhamento={acompanhamento} />}
         {(livros || andamento.length > 0) && <article>
           <h2>{livros ? "Lendo agora" : "Assistindo agora"}</h2>
           {andamento.length === 0 && <p>Nenhuma obra em andamento.</p>}
-          {andamento.slice(0, 3).map(item => <div className="item-perfil" key={item.obra.id}>
-            <Capa obra={item.obra} />
-            <div><b>{item.obra.titulo}</b><small>{livros ? "Página" : "Minuto"} {item.atual}{item.total ? " de " + item.total : ""}</small></div>
-          </div>)}
+          {(livros ? andamento : andamento.slice(0, 3)).map(item => {
+            const aberta = leituraEmEdicao === item.obra.id;
+            return <div key={item.obra.id}>
+              <div className="item-perfil">
+                <Capa obra={item.obra} />
+                <div><b>{item.obra.titulo}</b><small>{posicaoDoProgresso(item, secao)}</small>
+                  {livros && <button type="button" className="editar-pagina" aria-expanded={aberta}
+                    aria-label={"Atualizar página de " + item.obra.titulo}
+                    onClick={() => editarLeitura(aberta ? undefined : item.obra.id)}>Atualizar página</button>}
+                </div>
+              </div>
+              {livros && aberta && <EditorProgresso obra={item.obra} item={item} secao={secao}
+                atualizar={acompanhamento.atualizarProgresso}
+                fechar={() => editarLeitura(atual => atual === item.obra.id ? undefined : atual)} />}
+            </div>;
+          })}
         </article>}
+        {livros && <ListaParaDepois secao={secao} acompanhamento={acompanhamento} />}
       </div>
     </div>
   </main>;

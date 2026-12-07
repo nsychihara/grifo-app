@@ -1,5 +1,6 @@
 import { detalharGoogleBooks, encontrarLivroNoGoogle } from "../google-books";
 import { selecao } from "../../catalogo";
+import { idEdicaoGoogle, idEdicaoOpenLibrary, isbnDeEdicao, paginasDaEdicao } from "../../edicao-livro";
 
 type Servico = { provider_name: string; logo_path?: string; display_priority: number };
 const gruposDeStreaming = [["Assinatura", "flatrate"], ["Grátis", "free", "ads"], ["Aluguel ou compra", "rent", "buy"]];
@@ -21,17 +22,36 @@ async function consultar(url: URL) {
   return resposta.json();
 }
 
+async function paginasNaOpenLibrary(edicao: string) {
+  const dados = await consultar(new URL("https://openlibrary.org" + edicao + ".json")).catch(() => null);
+  return paginasDaEdicao(dados?.number_of_pages);
+}
+
+async function consultarPaginas(edicao: string, volumeConsultado?: ReturnType<typeof detalharGoogleBooks>) {
+  const google = idEdicaoGoogle.exec(edicao);
+  if (google) {
+    const volume = await (volumeConsultado ?? detalharGoogleBooks(google[1]));
+    return volume?.paginas ?? (volume?.isbn ? paginasNaOpenLibrary("/isbn/" + volume.isbn) : undefined);
+  }
+  if (idEdicaoOpenLibrary.test(edicao)) return paginasNaOpenLibrary(edicao);
+  const isbn = edicao.startsWith("isbn:") ? edicao.slice(5) : "";
+  if (isbnDeEdicao.test(isbn)) return paginasNaOpenLibrary("/isbn/" + isbn);
+}
+
 export async function GET(request: Request) {
   const parametros = new URL(request.url).searchParams;
   const id = parametros.get("id") || "";
-  const google = /^google:([\w-]{1,128})$/.exec(id);
+  const google = idEdicaoGoogle.exec(id);
   const filme = /^tmdb:(\d+)$/.exec(id);
   const local = selecao.livros.find(obra => obra.id === id);
+  const edicao = parametros.get("edicao") ?? "";
+  const obraGoogle = google ? detalharGoogleBooks(google[1]).catch(() => null) : undefined;
+  const paginasEdicao = !filme && edicao ? consultarPaginas(edicao, edicao === id ? obraGoogle : undefined).catch(() => undefined) : undefined;
   let chave = id;
   try {
     if (google) {
-      const obra = await detalharGoogleBooks(google[1]);
-      return Response.json({ capaAlternativa: obra?.capa, sinopse: obra?.sinopse, media: obra?.media });
+      const obra = await obraGoogle;
+      return Response.json({ capaAlternativa: obra?.capa, sinopse: obra?.sinopse, media: obra?.media, paginasEdicao: await paginasEdicao });
     }
     if (filme) {
       if (!process.env.TMDB_API_KEY) return Response.json({});
@@ -56,7 +76,7 @@ export async function GET(request: Request) {
       if (volume?.sinopse || (local && (volume?.capa || volume?.media !== undefined))) {
         return Response.json({
           capa: volume.capa, capaAlternativa: local?.capa, sinopse: volume.sinopse,
-          media: volume.media, fonte: "Google Books",
+          media: volume.media, fonte: "Google Books", paginas: volume.paginas, paginasEdicao: await paginasEdicao,
         });
       }
     }
@@ -65,7 +85,7 @@ export async function GET(request: Request) {
       const url = new URL("https://openlibrary.org/search.json");
       url.search = new URLSearchParams({title: local.titulo, author: local.detalhe.split(" · ")[0], limit: "1", fields: "key,ratings_average"}).toString();
       const resultado = (await consultar(url)).docs[0];
-      if (!resultado) return Response.json({});
+      if (!resultado) return Response.json({ paginasEdicao: await paginasEdicao });
       chave = resultado.key;
       media = resultado.ratings_average;
     }
@@ -82,6 +102,11 @@ export async function GET(request: Request) {
       capa: volume?.capa ?? (capa ? `https://covers.openlibrary.org/b/id/${capa}-L.jpg?default=false` : undefined),
       media: volume?.media ?? notas?.summary?.average ?? media ?? undefined,
       fonte: volume?.media !== undefined ? "Google Books" : undefined,
+      paginas: volume?.capa || !capa ? volume?.paginas : undefined,
+      paginasEdicao: await paginasEdicao,
     });
-  } catch { return Response.json({}, { status: 503 }); }
+  } catch {
+    const paginas = await paginasEdicao;
+    return paginas ? Response.json({ paginasEdicao: paginas }) : Response.json({}, { status: 503 });
+  }
 }

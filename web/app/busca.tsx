@@ -283,7 +283,7 @@ export function Busca({ secao, escolher, acao, editorial = false, incluidas = []
       {!!destaques.nosCinemas?.length && <><h2>Nos cinemas no Brasil</h2>{renderizarObras(destaques.nosCinemas)}</>}
     </>}
     {buscou && <>
-      <h2>Resultados da busca</h2>
+      <h2 className="titulo-resultados">Resultados da busca</h2>
       <div role="status">{aviso && <p>{aviso}</p>}{buscando ? "Buscando…" : !obras.length && <p>Nenhuma obra encontrada.</p>}</div>
       {renderizarObras(obras)}
     </>}

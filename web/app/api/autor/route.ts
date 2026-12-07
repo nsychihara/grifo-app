@@ -1,10 +1,11 @@
 import { autorValido, autoresDaObra, chaveDoTitulo, mesmoAutor } from "../../autoria";
 import { selecao, type Obra } from "../../catalogo";
+import { chaveDaEdicaoOpenLibrary, edicaoDaCapa } from "../../edicao-livro";
 import { normalizar, relevancia } from "../busca/relevancia";
 import { buscarAutorNoGoogle, derivados, especiais, isbnBrasileiro } from "../google-books";
 import { edicoesConfirmadas, editorasBrasileiras, editorasDeReferencia, tituloCatalogado } from "./edicoes";
 
-type Edicao = { title?: string; cover_i?: number; language?: string[]; isbn?: string[] };
+type Edicao = { key?: string; title?: string; cover_i?: number; language?: string[]; isbn?: string[] };
 type Livro = { key: string; title: string; author_name?: string[]; author_key?: string[]; first_publish_year?: number; cover_i?: number;
   ratings_average?: number; language?: string[]; edition_count?: number; editions?: { docs?: Edicao[] } };
 type Traducao = { chave: string; edicoes: number };
@@ -13,6 +14,7 @@ type Google = Awaited<ReturnType<typeof buscarAutorNoGoogle>>;
 
 const porPagina = 24;
 const capaDaOpenLibrary = (id?: number) => id && id > 0 ? `https://covers.openlibrary.org/b/id/${id}-L.jpg?default=false` : undefined;
+const capaDaEdicao = (edicao?: Edicao) => ({ capa: capaDaOpenLibrary(edicao?.cover_i), edicao: chaveDaEdicaoOpenLibrary(edicao?.key) });
 const colecoes = /\b(?:adaptation|adapted|adaptad[ao]|connections|kit|omnibus|boxed|series|trilogy|trilogia|collection|colecao)\b/;
 const limparTitulo = (titulo: string) => titulo.replace(/\s*(?:\([^)]*\)|\[[^\]]*\])\s*$/, "").replace(/\s+[-–]\s+edi[cç][aã]o\b.*$/i, "")
   .replace(/(?<=\p{Ll}{2})\.$/u, "").replace(/^(.+?),\s*(O|A|Os|As|Um|Uma)$/, "$2 $1").trim() || titulo;
@@ -120,16 +122,20 @@ function mapearLivros(livros: Livro[], autor: string, chaves: string[], preferid
     if (mesmoAutor(titulo, autor) || !legivel(titulo)) return [];
     const doGoogle = google?.brasileiras.find(obra => obra.capa && chaveBase(obra.titulo) === chaveBase(titulo));
     const equivalente = brasileira ? undefined : edicoesPorTitulo.get(chaveBase(titulo));
-    const capas = [...new Set([confirmada?.capa, capaDaOpenLibrary(brasileira?.cover_i), capaDaOpenLibrary(equivalente?.cover_i), doGoogle?.capa,
-      capaDaOpenLibrary(portuguesa?.cover_i), capaDaOpenLibrary(livro.cover_i), capaDaOpenLibrary(representante?.cover_i),
-      google?.obras.find(obra => obra.capa && chaveBase(obra.titulo) === chaveBase(titulo))?.capa].filter((capa): capa is string => !!capa))];
-    const [capa] = capas;
+    const opcoes: (Pick<Obra, "capa" | "edicao" | "paginas"> | undefined)[] = [
+      confirmada, capaDaEdicao(brasileira), capaDaEdicao(equivalente), doGoogle, capaDaEdicao(portuguesa),
+      { capa: capaDaOpenLibrary(livro.cover_i), edicao: livro.cover_i === representante?.cover_i ? chaveDaEdicaoOpenLibrary(representante?.key) : undefined },
+      capaDaEdicao(representante), google?.obras.find(obra => obra.capa && chaveBase(obra.titulo) === chaveBase(titulo)),
+    ];
+    const edicaoDaObra = opcoes.find(opcao => opcao?.capa);
+    const capa = edicaoDaObra?.capa;
     if (!capa) return [];
+    const capas = [...new Set(opcoes.flatMap(opcao => opcao?.capa ? [opcao.capa] : []))];
     const capaAlternativa = capas.find(outra => new URL(outra).host !== new URL(capa).host) ?? capas[1];
     const autores = [...new Set(livro.author_name?.map((nome, indice) => chaves.includes(livro.author_key?.[indice] ?? "") ||
       nomeDoAutor.endsWith(" " + normalizar(nome)) ? autor : nome))];
     return [{ obra: { id: livro.key, titulo, autores, detalhe: [autores.join(", "), livro.first_publish_year].filter(Boolean).join(" · "),
-      capa, capaAlternativa, media: livro.ratings_average },
+      capa, capaAlternativa, edicao: edicaoDaObra?.edicao ?? edicaoDaCapa(capa), paginas: edicaoDaObra?.paginas, media: livro.ratings_average },
       chaves: [livro.key, chaveBase(titulo), chaveBase(livro.title), chaveCurta(titulo), chaveCurta(livro.title)].filter(chave => chave.length > 4),
       qualidade: confirmada ? 3 : brasileira || equivalente?.cover_i ? 2 : portuguesa ? 1 : 0 }];
   });
