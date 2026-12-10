@@ -1,3 +1,4 @@
+import { filmeEmIngles } from "../tmdb";
 import { detalharGoogleBooks, encontrarLivroNoGoogle } from "../google-books";
 import { selecao } from "../../catalogo";
 import { idEdicaoGoogle, idEdicaoOpenLibrary, isbnDeEdicao, paginasDaEdicao } from "../../edicao-livro";
@@ -57,10 +58,11 @@ export async function GET(request: Request) {
       if (!process.env.TMDB_API_KEY) return Response.json({});
       const url = new URL("https://api.themoviedb.org/3/movie/" + filme[1]);
       url.search = new URLSearchParams({ language: "pt-BR", append_to_response: "watch/providers,credits", api_key: process.env.TMDB_API_KEY }).toString();
-      const dados = await consultar(url);
+      const [dados, ingles] = await Promise.all([consultar(url), filmeEmIngles(filme[1])]);
+      const cartaz = ingles?.poster_path || dados.poster_path;
       return Response.json({
         sinopse: dados.overview || undefined,
-        capa: dados.poster_path ? "https://image.tmdb.org/t/p/w500" + dados.poster_path : undefined,
+        capa: cartaz ? "https://image.tmdb.org/t/p/w500" + cartaz : undefined,
         media: dados.vote_count > 0 ? dados.vote_average / 2 : undefined,
         ondeAssistir: dados["watch/providers"] ? ondeAssistir(dados["watch/providers"].results?.BR) : undefined,
         direcao: dados.credits?.crew?.filter((pessoa: { job: string }) => pessoa.job === "Director").map((pessoa: { name: string }) => pessoa.name),

@@ -6,7 +6,7 @@ import { ComentariosResenha } from "./comentarios";
 import { PerfilDaConta } from "./conta";
 import { Ficha, PainelObra } from "./detalhes";
 import { FavoritosPublicos } from "./favoritos-perfil";
-import { LinkAssistidos } from "./lista-assistidos";
+import { IngressoPerfil } from "./ingresso-perfil";
 import { Avatar, BotaoSeguir, Curtir, ListaPessoas } from "./pessoas";
 import { resumir } from "./registros";
 import { compartilhar, consultar, nomeDe, type PerfilPublico } from "./social";
@@ -66,6 +66,8 @@ export function PerfilPessoa({ usuario, secao, abrirMeuPerfil }: { usuario: stri
         <button type="button" onClick={() => compartilhar(pessoa.usuario, nome).then(avisar).catch(() => avisar("Não foi possível copiar o link."))}>Compartilhar</button>
       </div>
       {dados.bio && <p>{dados.bio}</p>}
+      {dados.visivel && <IngressoPerfil secao={secao} concluidas={resumo.concluidas} resenhas={resumo.resenhas} media={resumo.media}
+        avaliacoes={resumo.avaliacoes.length} usuario={pessoa.usuario} />}
       <div className="social-perfil">
         <button type="button" disabled={!dados.visivel} onClick={() => abrirLista("seguidores")}><b>{dados.seguidores}</b> {dados.seguidores === 1 ? "seguidor" : "seguidores"}</button>
         <button type="button" disabled={!dados.visivel} onClick={() => abrirLista("seguindo")}><b>{dados.seguindo}</b> seguindo</button>
@@ -79,13 +81,6 @@ export function PerfilPessoa({ usuario, secao, abrirMeuPerfil }: { usuario: stri
       <p>{pessoa.sigo === "pedido" ? "Seu pedido está aguardando a aprovação de " + nome + "." : "Siga " + nome + " para ver o diário, as notas e as resenhas."}</p>
     </div> : <>
       {!!dados.favoritos.length && <FavoritosPublicos favoritos={dados.favoritos} secao={secao} abrir={abrirObra} />}
-      <dl className="estatisticas">
-        <div><dt>{livros ? "Livros lidos" : <LinkAssistidos usuario={pessoa.usuario} />}</dt><dd>{resumo.concluidas}</dd></div>
-        <div><dt>{livros ? "Páginas marcadas" : "Minutos marcados"}</dt><dd>{resumo.unidades.toLocaleString("pt-BR")}</dd></div>
-        <div><dt>Resenhas</dt><dd>{resumo.resenhas}</dd></div>
-        <div><dt>Nota média</dt><dd>{resumo.media ? resumo.media + " / 5" : "—"}</dd></div>
-      </dl>
-
       <div className="atividade-perfil atividade-pessoa">
         <article>
           <h2>Diário</h2>

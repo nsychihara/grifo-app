@@ -10,7 +10,7 @@ import { ComentariosResenha } from "./comentarios";
 import { Ficha, PainelObra } from "./detalhes";
 import { FavoritosPerfil } from "./favoritos-perfil";
 import { FichaDoDiario } from "./ficha-diario";
-import { LinkAssistidos } from "./lista-assistidos";
+import { IngressoPerfil } from "./ingresso-perfil";
 import { CampoUsuario, ListaPessoas, OpcaoPrivado } from "./pessoas";
 import { abrirPessoa, compartilhar, consultar } from "./social";
 import { RecorteFoto } from "./recorte-foto";
@@ -172,7 +172,7 @@ export function Perfil({ secao, abrirDiario }: { secao: Secao; abrirDiario: () =
     return () => { window.removeEventListener("storage", carregar); window.removeEventListener("grifo-atualizado", carregar); };
   }, [secao, chave, padrao]);
 
-  const { concluidas, realizadas, notas, resenhas, unidades, avaliacoes, media } = resumir(registros, acompanhamento.progressos, ano, livros ? [] : assistidos);
+  const { concluidas, realizadas, notas, resenhas, avaliacoes, media } = resumir(registros, acompanhamento.progressos, ano, livros ? [] : assistidos);
   const andamento = acompanhamento.progressos.filter(item => !item.concluido);
 
   async function salvar(evento: FormEvent<HTMLFormElement>) {
@@ -198,6 +198,10 @@ export function Perfil({ secao, abrirDiario }: { secao: Secao; abrirDiario: () =
         {!perfil?.apelido && <h2>{perfil?.usuario ? "@" + perfil.usuario : "Meu perfil"}</h2>}
         <small>{perfil?.usuario && perfil.apelido ? "@" + perfil.usuario + " · " : ""}{conta.email}</small>
       </div>
+      {!editarPerfil && <div className="controles"><button onClick={() => { definirEdicao(true); definirAviso(""); }}>Editar perfil</button>
+        {perfil?.usuario && <button onClick={() => compartilhar(perfil.usuario!, perfil.apelido || "@" + perfil.usuario)
+          .then(definirAviso).catch(() => definirAviso("Não foi possível copiar o link."))}>Compartilhar perfil</button>}
+        <button disabled={conta.ocupado} onClick={conta.sair}>Sair da conta</button></div>}
       {perfil?.bio && <p>{perfil.bio}</p>}
       {editarPerfil ? <form className="editar-identidade perfil" onSubmit={salvarPerfil}>
         <div className="controles">
@@ -214,10 +218,7 @@ export function Perfil({ secao, abrirDiario }: { secao: Secao; abrirDiario: () =
           <button type="button" disabled={salvandoPerfil} onClick={() => { definirEdicao(false); definirFotoRecortada(undefined); definirAviso(""); }}>Cancelar</button>
           <button className="principal" disabled={salvandoPerfil}>Salvar perfil</button>
         </div>
-      </form> : <div className="controles"><button onClick={() => { definirEdicao(true); definirAviso(""); }}>Editar perfil</button>
-        {perfil?.usuario && <button onClick={() => compartilhar(perfil.usuario!, perfil.apelido || "@" + perfil.usuario)
-          .then(definirAviso).catch(() => definirAviso("Não foi possível copiar o link."))}>Compartilhar perfil</button>}
-        <button disabled={conta.ocupado} onClick={conta.sair}>Sair da conta</button></div>}
+      </form> : <IngressoPerfil secao={secao} concluidas={concluidas} resenhas={resenhas} media={media} avaliacoes={avaliacoes.length} />}
       {arquivoFoto && <RecorteFoto arquivo={arquivoFoto} aoConfirmar={definirFotoRecortada} aoFechar={() => definirArquivoFoto(undefined)} />}
       {perfil?.usuario && !editarPerfil && <div className="social-perfil">
         <button type="button" onClick={() => abrirLista("seguidores")}><b>{social?.seguidores ?? "–"}</b> {social?.seguidores === 1 ? "seguidor" : "seguidores"}</button>
@@ -233,32 +234,7 @@ export function Perfil({ secao, abrirDiario }: { secao: Secao; abrirDiario: () =
       </div>}
     </div>}
     <FavoritosPerfil {...acompanhamento} secao={secao} abrirDiario={abrirDiario} />
-    <dl className="estatisticas">
-      <div><dt>{livros ? "Livros lidos" : <LinkAssistidos />}</dt><dd>{concluidas}</dd></div>
-      <div><dt>{livros ? "Páginas marcadas" : "Minutos marcados"}</dt><dd>{unidades.toLocaleString("pt-BR")}</dd></div>
-      <div><dt>Resenhas</dt><dd>{resenhas}</dd></div>
-      <div><dt>Nota média</dt><dd>{media ? media + " / 5" : "—"}</dd></div>
-    </dl>
-    <div className="colunas perfil">
-      <article><h2>Meta de {ano}</h2>
-        <p className="placar-meta"><strong>{realizadas}</strong> de {meta} {secao}</p>
-        <progress aria-label="Progresso da meta anual" max={meta} value={Math.min(realizadas, meta)} />
-        <p>{realizadas >= meta ? "Meta alcançada!" : (meta - realizadas) + " para alcançar a meta deste ano."}</p>
-        {editando ? <form onSubmit={salvar}><label>Quantidade de {secao}
-          <input type="number" name="meta" defaultValue={meta} min="1" step="1" required autoFocus /></label>
-          <div className="acoes"><button type="button" onClick={() => editar(false)}>Cancelar</button><button className="principal">Salvar meta</button></div>
-        </form> : <div className="controles"><button onClick={() => { editar(true); setAviso(""); }}>Editar meta</button></div>}
-        <div role="status">{aviso || acompanhamento.aviso}</div>
-      </article>
-      <article><h2>Distribuição das notas</h2>
-        {notas.map((quantidade, i) => <div className="faixa-nota" key={i}>
-          <span aria-label={i + 1 + " estrelas"}>{i + 1} ★</span>
-          <progress aria-label={i + 1 + " estrelas, " + quantidade + " avaliações"} max={Math.max(1, ...notas)} value={quantidade} />
-          <small>{quantidade}</small>
-        </div>)}
-        <small>{avaliacoes.length === 1 ? "1 avaliação" : avaliacoes.length + " avaliações"}</small>
-      </article>
-    </div>
+    {!conta && <IngressoPerfil secao={secao} concluidas={concluidas} resenhas={resenhas} media={media} avaliacoes={avaliacoes.length} />}
     <div className="atividade-perfil">
       <AtividadeRecente secao={secao} registros={registros} abrirDiario={abrirDiario} />
       <div>
@@ -285,6 +261,26 @@ export function Perfil({ secao, abrirDiario }: { secao: Secao; abrirDiario: () =
         </article>}
         {livros && <ListaParaDepois secao={secao} acompanhamento={acompanhamento} />}
       </div>
+    </div>
+    <div className="colunas perfil">
+      <article><h2>Meta de {ano}</h2>
+        <p className="placar-meta"><strong>{realizadas}</strong> de {meta} {secao}</p>
+        <progress aria-label="Progresso da meta anual" max={meta} value={Math.min(realizadas, meta)} />
+        <p>{realizadas >= meta ? "Meta alcançada!" : (meta - realizadas) + " para alcançar a meta deste ano."}</p>
+        {editando ? <form onSubmit={salvar}><label>Quantidade de {secao}
+          <input type="number" name="meta" defaultValue={meta} min="1" step="1" required autoFocus /></label>
+          <div className="acoes"><button type="button" onClick={() => editar(false)}>Cancelar</button><button className="principal">Salvar meta</button></div>
+        </form> : <div className="controles"><button onClick={() => { editar(true); setAviso(""); }}>Editar meta</button></div>}
+        <div role="status">{aviso || acompanhamento.aviso}</div>
+      </article>
+      <article><h2>Distribuição das notas</h2>
+        {notas.map((quantidade, i) => <div className="faixa-nota" key={i}>
+          <span aria-label={i + 1 + " estrelas"}>{i + 1} ★</span>
+          <progress aria-label={i + 1 + " estrelas, " + quantidade + " avaliações"} max={Math.max(1, ...notas)} value={quantidade} />
+          <small>{quantidade}</small>
+        </div>)}
+        <small>{avaliacoes.length === 1 ? "1 avaliação" : avaliacoes.length + " avaliações"}</small>
+      </article>
     </div>
   </main>;
 }

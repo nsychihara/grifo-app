@@ -11,6 +11,7 @@ export function marcacaoAntiga(registro: Registro) {
 }
 
 export type ItemParaDepois = Obra & { adicionadoEm?: number };
+export type ObraAssistida = Obra & { assistidoEm?: number };
 
 export function prefixoParaDepois(secao: Secao) {
   return secao === "livros" ? prefixoQueroLer : prefixoWatchlist;

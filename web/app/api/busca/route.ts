@@ -1,4 +1,4 @@
-import { consultarTmdb, mapearFilme, type Filme } from "../tmdb";
+import { completarFilmes, consultarTmdb, mapearFilme, type Filme } from "../tmdb";
 import { buscarGoogleBooks, type EdicaoExterna, isbnBrasileiro } from "../google-books";
 import { alternativas, normalizar, relevancia } from "./relevancia";
 import { type Obra, selecao } from "../../catalogo";
@@ -70,7 +70,7 @@ async function livros(q: string): Promise<Obra[]> {
 }
 
 function consultarFilmes(q: string, signal: AbortSignal) {
-  return consultarTmdb("/search/movie", { query: q }, signal);
+  return consultarTmdb("/search/movie", { query: q }, signal, true);
 }
 
 async function filmes(q: string): Promise<Obra[]> {
@@ -78,7 +78,8 @@ async function filmes(q: string): Promise<Obra[]> {
   if (!consulta) return [];
   const signal = AbortSignal.timeout(6000);
   const diretos = await consultarFilmes(q, signal);
-  const pontuar = (filme: Filme) => Math.max(relevancia(consulta, filme.title), relevancia(consulta, filme.original_title ?? ""));
+  const pontuar = (filme: Filme) => Math.max(0, ...[filme.title, filme.original_title, filme.tituloEmIngles].flatMap(titulo => titulo ?
+    [titulo, titulo.replace(/^(?:the|an?|os?|as?|uma?)\s+/i, "")].map(variante => relevancia(consulta, variante)) : []));
   const candidatos = new Map(diretos.map(filme => [filme.id, filme]));
   if (!diretos.some(filme => pontuar(filme) > 0)) {
     const buscas = await Promise.allSettled(alternativas(consulta).map(termo => consultarFilmes(termo, signal)));
@@ -91,7 +92,7 @@ async function filmes(q: string): Promise<Obra[]> {
   }
   const ordenados = Array.from(candidatos.values(), filme => ({ filme, pontos: pontuar(filme) }))
     .sort((a, b) => b.pontos - a.pontos || (a.pontos > 0 ? (b.filme.popularity ?? 0) - (a.filme.popularity ?? 0) : 0));
-  return ordenados.slice(0, 15).map(({ filme }) => mapearFilme(filme));
+  return (await completarFilmes(ordenados.slice(0, 15).map(({ filme }) => filme))).map(mapearFilme);
 }
 
 export async function GET(request: Request) {

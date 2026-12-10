@@ -2,7 +2,8 @@ import { armazenamento } from "./armazenamento";
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { Capa } from "./busca";
 import type { Obra, Secao } from "./catalogo";
-import { limiteFavoritos, ordenarParaDepois, prefixoFavoritos, prefixoParaDepois, type ItemParaDepois } from "./chaves";
+import { limiteFavoritos, ordenarParaDepois, prefixoAssistidos, prefixoFavoritos, prefixoParaDepois, prefixoWatchlist, type ItemParaDepois } from "./chaves";
+import { lerMarcacoesAssistidos, lerRegistros } from "./registros";
 import { Coracao } from "./icones";
 import { nomeDeTransicao, transicao } from "./transicao";
 
@@ -61,8 +62,14 @@ export function useAcompanhamento(secao: Secao) {
     const marcado = favoritos.some(item => item.id === obra.id);
     const dados: Record<string, string | null> = Object.fromEntries(retirar.map(id => [prefixoFavorito + id, null]));
     dados[prefixoFavorito + obra.id] = marcado ? null : JSON.stringify(obra);
-    try { await armazenamento.gravarFavoritos(secao, dados); }
-    finally { window.dispatchEvent(new Event("grifo-atualizado")); }
+    try {
+      await armazenamento.gravarFavoritos(secao, dados);
+      const marcarAssistido = secao === "filmes" && !marcado && !lerRegistros("filmes").some(item => item.obra.id === obra.id) &&
+        !lerMarcacoesAssistidos().obras.some(item => item.id === obra.id);
+      if (marcarAssistido) {
+        await armazenamento.gravarDados({ [prefixoAssistidos + obra.id]: JSON.stringify({ ...obra, assistidoEm: Date.now() }), [prefixoWatchlist + obra.id]: null }).catch(() => {});
+      }
+    } finally { window.dispatchEvent(new Event("grifo-atualizado")); }
   }
 
   function alternarParaDepois(obra: Obra) {
@@ -115,9 +122,10 @@ export function BotaoFavoritos({ obra, favoritos, favoritar }: {
   }
 
   return <>
-    <button type="button" className="botao-favorito" aria-label="Favoritar" title={marcado ? "Remover dos favoritos" : "Favoritar"}
+    <button type="button" className="botao-favorito" aria-label="Favoritar"
       aria-pressed={marcado} aria-disabled={salvando} onClick={alternar}>
       <Coracao />
+      <span className="dica-favorito" aria-hidden="true">Favorito</span>
     </button>
     {!escolhendo && erro && <p role="alert">{erro}</p>}
     <dialog className="escolha-favoritos" ref={modal} aria-labelledby="titulo-escolha-favoritos" aria-describedby="descricao-escolha-favoritos"

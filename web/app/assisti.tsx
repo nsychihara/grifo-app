@@ -42,7 +42,7 @@ export function BotaoAssisti({ obra }: { obra: Obra }) {
       const { antigas } = lerMarcacoesAssistidos();
       const remover = antigas.filter(item => item.obra.id === obra.id).map(item => [prefixoDiario + item.id, null]);
       await armazenamento.gravarDados(visto ? { ...Object.fromEntries(remover), [chave]: null } : {
-        [chave]: JSON.stringify(obra), [prefixoWatchlist + obra.id]: null,
+        [chave]: JSON.stringify({ ...obra, assistidoEm: Date.now() }), [prefixoWatchlist + obra.id]: null,
       });
       window.dispatchEvent(new Event("grifo-atualizado"));
     } catch { avisar("Não foi possível atualizar os filmes assistidos. Tente novamente."); }

@@ -170,6 +170,7 @@ function agruparVolumes(q: string, volumes: Volume[], edicoesExternas: EdicaoExt
       avaliacoes: Math.max(...edicoes.map(({ volume }) => volume.volumeInfo?.ratingsCount ?? 0)),
       portugues: edicoes.some(({ volume }) => volume.volumeInfo?.language?.startsWith("pt")),
       rebaixado: !autores?.length || (!derivados.test(consulta) && derivados.test(normalizar(obra.titulo))),
+      semCapa: !externa?.capa && !edicoes.some(({ obra }) => obra.capa),
     };
   });
 }
@@ -179,7 +180,7 @@ export async function buscarGoogleBooks(q: string, externas: Promise<EdicaoExter
   const grupos = agruparVolumes(q, volumes, edicoesExternas);
   const relevantes = grupos.filter(grupo => grupo.pontos > 0);
   return (relevantes.length ? relevantes : grupos).sort((a, b) => Number(a.rebaixado) - Number(b.rebaixado) ||
-    Number(b.portugues) - Number(a.portugues) || b.pontos - a.pontos || b.quantidade - a.quantidade || a.posicao - b.posicao)
+    Number(a.semCapa) - Number(b.semCapa) || Number(b.portugues) - Number(a.portugues) || b.pontos - a.pontos || b.quantidade - a.quantidade || a.posicao - b.posicao)
     .slice(0, 15).map(({ obra }) => obra);
 }
 

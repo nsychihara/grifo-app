@@ -1,4 +1,4 @@
-import { consultarTmdb, mapearFilme } from "../tmdb";
+import { completarFilmes, consultarTmdb, mapearFilme } from "../tmdb";
 import { encontrarLivroNoGoogle } from "../google-books";
 import { livrosDaSemana } from "../../catalogo";
 
@@ -15,7 +15,7 @@ export async function GET(request: Request) {
   const signal = AbortSignal.timeout(5500);
   async function destaques(caminho: string, parametros: Record<string, string>) {
     const filmes = await consultarTmdb(caminho, parametros, signal);
-    return filmes.slice(0, 6).map(mapearFilme);
+    return (await completarFilmes(filmes.slice(0, 6))).map(mapearFilme);
   }
 
   const [emAlta, nosCinemas] = await Promise.allSettled([

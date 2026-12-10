@@ -8,7 +8,7 @@ import { prefixoDiario } from "./registros";
 import { transicao } from "./transicao";
 
 const rotulosDaNota = ["Ruim", "Regular", "Bom", "Muito bom", "Excelente"];
-const desenhoDaEstrela = "M12 2.9l2.8 5.7 6.3.9-4.55 4.45 1.07 6.27L12 17.27l-5.62 2.95 1.07-6.27L2.9 9.5l6.3-.9z";
+export const desenhoDaEstrela ="M12 2.9l2.8 5.7 6.3.9-4.55 4.45 1.07 6.27L12 17.27l-5.62 2.95 1.07-6.27L2.9 9.5l6.3-.9z";
 
 export function Estrelas({ nota }: { nota: number }) {
   return <span className="estrelas" role="img" aria-label={nota + " de 5 estrelas"}>

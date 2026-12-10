@@ -36,7 +36,6 @@ export function resumir(registros: Registro[], progressos: Progresso[], ano: num
     realizadas: noAno.size,
     notas: [1, 2, 3, 4, 5].map(n => registros.filter(r => r.nota === n).length),
     resenhas: registros.filter(r => r.resenha.trim()).length,
-    unidades: progressos.reduce((soma, p) => soma + p.atual, 0),
     avaliacoes,
     media: avaliacoes.length ? (avaliacoes.reduce((total, nota) => total + nota, 0) / avaliacoes.length)
       .toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : null,

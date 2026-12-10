@@ -57,7 +57,8 @@ function valorValido(chave: string, valor: string) {
       return Number.isSafeInteger(item.adicionadoEm) && item.adicionadoEm > 0;
     if (chave.startsWith(prefixoQueroLer))
       return chave === prefixoQueroLer + obra.id && Number.isSafeInteger(item.adicionadoEm) && item.adicionadoEm > 0;
-    if (chave.startsWith(prefixoAssistidos)) return chave === prefixoAssistidos + obra.id;
+    if (chave.startsWith(prefixoAssistidos)) return chave === prefixoAssistidos + obra.id &&
+      (item.assistidoEm === undefined || Number.isSafeInteger(item.assistidoEm) && item.assistidoEm > 0);
     return true;
   } catch { return false; }
 }
