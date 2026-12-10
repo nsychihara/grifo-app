@@ -1,3 +1,4 @@
+import { notaDoImdb } from "../imdb";
 import { filmeEmIngles } from "../tmdb";
 import { detalharGoogleBooks, encontrarLivroNoGoogle } from "../google-books";
 import { selecao } from "../../catalogo";
@@ -60,6 +61,7 @@ export async function GET(request: Request) {
       url.search = new URLSearchParams({ language: "pt-BR", append_to_response: "watch/providers,credits", api_key: process.env.TMDB_API_KEY }).toString();
       const [dados, ingles] = await Promise.all([consultar(url), filmeEmIngles(filme[1])]);
       const cartaz = ingles?.poster_path || dados.poster_path;
+      const imdb = await notaDoImdb(dados.imdb_id);
       return Response.json({
         sinopse: dados.overview || undefined,
         capa: cartaz ? "https://image.tmdb.org/t/p/w500" + cartaz : undefined,
@@ -67,6 +69,7 @@ export async function GET(request: Request) {
         ondeAssistir: dados["watch/providers"] ? ondeAssistir(dados["watch/providers"].results?.BR) : undefined,
         direcao: dados.credits?.crew?.filter((pessoa: { job: string }) => pessoa.job === "Director").map((pessoa: { name: string }) => pessoa.name),
         elenco: dados.credits?.cast?.slice(0, 2).map((pessoa: { name: string }) => pessoa.name),
+        imdb,
       });
     }
     const registroOpenLibrary = /^(?:\/works\/)?OL\d+W$/.test(id);

@@ -1143,6 +1143,9 @@ body:has(.detalhe-obra[open]) { overflow: hidden; }
 .cabecalho-obra p { margin-bottom: 5px; }
 .autores-da-obra a { color: var(--vinho); font-weight: 650; text-underline-offset: .19em; }
 .autores-da-obra a:focus-visible { text-decoration-thickness: 2px; }
+.nota-imdb { display: block; margin-top: 4px; }
+.nota-imdb a { color: var(--vinho); font-weight: 650; text-decoration: none; }
+.nota-imdb a:is(:hover, :focus-visible) { text-decoration: underline; text-underline-offset: .19em; }
 .detalhe-obra h3 { margin: 22px 0 8px; }
 .sinopse { white-space: pre-line; margin-bottom: 16px; }
 .sinopse:has(+ .mais-sinopse) { margin-bottom: 4px; }
@@ -1357,11 +1360,11 @@ fieldset { border: 0; padding: 0; margin: 10px 0; }
 .resenha-notificada > h3 { padding-top: 16px; border-top: 1px solid var(--linha); }
 .resenha-notificada > .comentarios-resenha { margin: 0; padding: 0; border: 0; }
 
-.busca-pessoas { max-width: 640px; }
+.comunidade { width: min(var(--largura), 900px); }
 .comunidade > [role="status"]:not(:empty) { margin-top: 10px; color: var(--vinho); }
 .resultado-pessoas { margin-top: 18px; padding: clamp(16px, 2vw, 25px); border: 1px solid var(--linha); border-radius: 12px; background: var(--papel); }
 .resultado-pessoas .titulo { margin-bottom: 4px; }
-.feed-comunidade { max-width: 900px; margin: 24px auto 0; }
+.feed-comunidade { margin-top: 24px; }
 .feed { display: grid; gap: 12px; margin: 0 0 28px; padding: 0; list-style: none; }
 .titulo-agora { margin-top: 12px; }
 .atividade-social > .abrir-pessoa { margin-bottom: 14px; }

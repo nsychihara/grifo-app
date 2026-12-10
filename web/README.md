@@ -16,6 +16,8 @@ A busca de livros prioriza o Google Books em português. Ative a [Books API](htt
 
 Para pesquisar no catálogo completo de filmes, preencha `TMDB_API_KEY` no `.env.local` com a chave de API v3 da TMDB e reinicie o servidor. Sem a chave, a busca de filmes usa a seleção local. Se um catálogo estiver indisponível, a busca também consulta essa seleção.
 
+A nota do IMDb na ficha dos filmes vem dos [arquivos públicos do IMDb](https://developer.imdb.com/non-commercial-datasets), liberados para uso pessoal e não comercial. `npm run db:notas-imdb` baixa os arquivos e grava as notas de filmes na tabela `notas_imdb`. O workflow `.github/workflows/notas-imdb.yml` repete a importação todo dia às 6h UTC e também pode ser disparado à mão no GitHub. Ele precisa do segredo `DATABASE_URL` no repositório. Sem a tabela preenchida, a nota do IMDb não aparece.
+
 ## Contas e hospedagem
 
 Como visitante, os dados ficam neste navegador. Em **Entrar ou criar conta**, cadastre um e-mail e uma senha. Após entrar, use **Importar dados deste navegador** para copiar o diário local, as listas, os favoritos, os progressos e as metas. A importação preserva a cópia local e os itens já existentes na conta. As alterações feitas durante a sessão são salvas diretamente no servidor. Entre na mesma instância do Grifo em outro navegador para acessar os dados.

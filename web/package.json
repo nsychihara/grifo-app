@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "db:setup": "node --env-file-if-exists=.env.local db/configurar.mjs",
-    "db:migrar-fotos": "node --env-file-if-exists=.env.local db/migrar-fotos.mjs"
+    "db:migrar-fotos": "node --env-file-if-exists=.env.local db/migrar-fotos.mjs",
+    "db:notas-imdb": "node --env-file-if-exists=.env.local db/importar-notas-imdb.mjs"
   },
   "dependencies": {
     "@vercel/blob": "^2.9.0",

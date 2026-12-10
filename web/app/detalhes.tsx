@@ -97,7 +97,7 @@ export function PainelObra({ modal, aoFechar, children, rotulo = "registrar" }: 
 export function Ficha({ obra, secao, mostrarAssisti = true, priorizarCapa = false, acoes, rodape }: {
   obra: Obra; secao: Secao; mostrarAssisti?: boolean; priorizarCapa?: boolean; acoes?: ReactNode; rodape?: (paginas?: number) => ReactNode;
 }) {
-  const [dados, definir] = useState<Partial<Obra> & { paginasEdicao?: number; fonte?: string; direcao?: string[]; elenco?: string[]; ondeAssistir?: { tipo: string; servicos: { nome: string; logo: string }[] }[] }>({});
+  const [dados, definir] = useState<Partial<Obra> & { paginasEdicao?: number; fonte?: string; direcao?: string[]; elenco?: string[]; imdb?: { id: string; nota: number; votos: number }; ondeAssistir?: { tipo: string; servicos: { nome: string; logo: string }[] }[] }>({});
   const [carregando, carregar] = useState(true);
   const livro = secao === "livros";
   const autores = livro ? autoresDaObra(obra) : [];
@@ -150,6 +150,8 @@ export function Ficha({ obra, secao, mostrarAssisti = true, priorizarCapa = fals
       {dados.elenco?.length > 0 && <p>{dados.elenco.join(", ")}</p>}<small>{typeof ficha.media === "number" ?
         "★ " + ficha.media.toLocaleString("pt-BR", {maximumFractionDigits:1}) + " / 5 · " + fonte :
         carregando ? "Consultando nota média…" : "Nota média indisponível"}</small>
+      {dados.imdb && <small className="nota-imdb"><a href={"https://www.imdb.com/title/" + dados.imdb.id + "/"} target="_blank" rel="noopener noreferrer">
+        IMDb {dados.imdb.nota.toLocaleString("pt-BR", {minimumFractionDigits:1})} / 10</a> · {dados.imdb.votos.toLocaleString("pt-BR", {notation:"compact"})} {dados.imdb.votos === 1 ? "voto" : "votos"}</small>}
     </div></div>
     <h3>Sinopse</h3><Sinopse texto={sinopseDoGrifo || (dados.fonte === "Google Books" ? dados.sinopse : undefined) || obra.sinopse || ficha.sinopse || (carregando ? "Carregando sinopse…" : "O catálogo não disponibilizou uma sinopse.")} />
     {secao === "filmes" && (carregando || dados.ondeAssistir) && <section className="onde-assistir"><h3>Onde assistir</h3>

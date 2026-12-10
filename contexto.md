@@ -93,6 +93,7 @@ O Grifo web é um diário de livros e filmes, com avaliações, resenhas, favori
 ## Onde assistir
 
 - A ficha de filme mostra, abaixo da sinopse, os logos dos serviços onde o filme está no Brasil. Os logos ficam em três grupos: **Assinatura**, **Grátis** (inclui gratuito com anúncios) e **Aluguel ou compra**. Os logos não têm link, por decisão do projeto. O nome do serviço aparece ao passar o mouse.
+- A ficha de filmes mostra a nota do IMDb abaixo da média do TMDB, com link para a página do filme no IMDb e a quantidade de votos ("IMDb 8,1 / 10 · 1,4 mi votos"). A nota vem dos arquivos públicos do IMDb, que permitem só uso pessoal e não comercial. Uma tarefa diária do GitHub Actions baixa os arquivos e grava as notas de filmes, curtas, telefilmes e especiais na tabela `notas_imdb`. O TMDB informa o código do IMDb de cada filme. Sem nota na tabela, a linha some.
 - Os dados vêm do TMDB, que repassa o JustWatch. Eles chegam na mesma consulta da ficha, sem chamada extra, e ficam em cache por um dia. Embaixo dos logos aparece "Dados de JustWatch", atribuição exigida pelo TMDB.
 - Versões repetidas do mesmo serviço viram um logo só. Por exemplo, "com anúncios", "Standard", "Premium" e o mesmo serviço via Amazon Channel. Um canal que só existe via Amazon, como o Telecine, continua aparecendo.
 - Sem nenhum serviço no Brasil, a ficha mostra "Não está em nenhum streaming no Brasil no momento". Se a consulta ao TMDB falhar ou não houver chave, a seção some. Os dados podem atrasar alguns dias quando um filme entra ou sai de um catálogo.
