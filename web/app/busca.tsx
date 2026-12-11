@@ -261,7 +261,6 @@ export function Busca({ secao, escolher, acao, editorial = false, incluidas = []
             <div className="vitrine-texto">
               <div className="vitrine-titulo"><h3>{obra.titulo}</h3><small>{obra.detalhe}</small></div>
               {(obra.sinopse || !livro) && <p>{obra.sinopse}</p>}
-              <button type="button" className="ver-ficha" onClick={() => escolher(obra)}>Ver ficha</button>
             </div>
           </div>;
         })}

@@ -1,6 +1,6 @@
 import { armazenamento } from "./armazenamento";
 import { PerfilDaConta } from "./conta";
-import { useContext, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type FormEvent, type Ref, type RefObject } from "react";
 import { BotaoParaDepois, EditorProgresso, posicaoDoProgresso, useAcompanhamento } from "./acompanhamento";
 import { useFilmesVistos } from "./assisti";
 import { Capa } from "./busca";
@@ -15,14 +15,14 @@ import { CampoUsuario, ListaPessoas, OpcaoPrivado } from "./pessoas";
 import { abrirPessoa, compartilhar, consultar } from "./social";
 import { RecorteFoto } from "./recorte-foto";
 
-function AtividadeRecente({ secao, registros, abrirDiario }: { secao: Secao; registros: Registro[]; abrirDiario: () => void }) {
+function AtividadeRecente({ secao, registros, abrirDiario, ref }: { secao: Secao; registros: Registro[]; abrirDiario: () => void; ref?: Ref<HTMLElement> }) {
   const [registroAberto, selecionar] = useState<Registro>();
   const modal = useRef<HTMLDialogElement>(null);
   const livros = secao === "livros";
   const Cartao = livros ? "div" : "button";
   const botaoDiario = <div className="controles"><button type="button" onClick={abrirDiario}>Abrir diário</button></div>;
 
-  return <article className={livros ? "atividade-recente" : "atividade-recente atividade-filmes"}>
+  return <article ref={ref} className={livros ? "atividade-recente" : "atividade-recente atividade-filmes"}>
     <div className="cabecalho-atividade">
       <h2>Atividade recente</h2>
       {!livros && botaoDiario}
@@ -67,27 +67,62 @@ function AtividadeRecente({ secao, registros, abrirDiario }: { secao: Secao; reg
   </article>;
 }
 
-function ListaParaDepois({ secao, acompanhamento }: { secao: Secao; acompanhamento: ReturnType<typeof useAcompanhamento> }) {
+function ListaParaDepois({ secao, acompanhamento, vizinho }: { secao: Secao; acompanhamento: ReturnType<typeof useAcompanhamento>; vizinho?: RefObject<HTMLElement | null> }) {
   const { listaParaDepois, alternarParaDepois, aviso } = acompanhamento;
   const [obra, selecionar] = useState<Obra>();
   const [mensagem, avisar] = useState("");
+  const [inteira, mostrarInteira] = useState(false);
+  const [altura, definirAltura] = useState<number>();
+  const [ocultos, definirOcultos] = useState(0);
   const modal = useRef<HTMLDialogElement>(null);
   const titulo = useRef<HTMLHeadingElement>(null);
+  const artigo = useRef<HTMLElement>(null);
+  const lista = useRef<HTMLUListElement>(null);
   const livros = secao === "livros";
   const marcado = listaParaDepois.some(item => item.id === obra?.id);
+  const recolhida = altura !== undefined && !inteira;
+  const visiveis = inteira || recolhida ? listaParaDepois : listaParaDepois.slice(0, 4);
 
-  return <article className="lista-para-depois" aria-labelledby="titulo-para-depois">
+  useLayoutEffect(() => {
+    const alvo = vizinho?.current, proprio = artigo.current;
+    if (!alvo || !proprio) return;
+    function medir() { definirAltura(alvo!.getBoundingClientRect().top === proprio!.getBoundingClientRect().top ? alvo!.offsetHeight : undefined); }
+    medir();
+    const observador = new ResizeObserver(medir);
+    observador.observe(alvo);
+    return () => observador.disconnect();
+  }, [vizinho]);
+
+  useLayoutEffect(() => {
+    const itens = lista.current;
+    if (!recolhida || !itens) { definirOcultos(0); return; }
+    function contar() {
+      const filhos = [...itens!.children] as HTMLElement[];
+      const falta = filhos[0].getBoundingClientRect().bottom - itens!.getBoundingClientRect().bottom;
+      if (falta > 1) definirAltura(atual => atual! + Math.ceil(falta));
+      definirOcultos(filhos.filter(filho => filho.offsetLeft > filhos[0].offsetLeft).length);
+    }
+    contar();
+    const observador = new ResizeObserver(contar);
+    observador.observe(itens);
+    return () => observador.disconnect();
+  }, [recolhida, listaParaDepois]);
+
+  return <article ref={artigo} className={recolhida ? "lista-para-depois recolhida" : "lista-para-depois"} style={recolhida ? { height: altura } : undefined}
+    aria-labelledby="titulo-para-depois">
     <h2 id="titulo-para-depois" tabIndex={-1} ref={titulo}>{livros ? "Quero ler" : "Watchlist"}</h2>
     {mensagem && <p role="status">{mensagem}</p>}
     {listaParaDepois.length === 0 ? <p className="vazio">{livros ? "Use “Quero ler” na ficha de um livro para guardá-lo aqui." :
       "Use “+ Watchlist” na ficha de um filme para guardar aqui o que quer ver depois."}</p> :
-      <ul>{listaParaDepois.map(item => <li key={item.id}>
+      <><ul ref={lista}>{visiveis.map((item, indice) => <li key={item.id} inert={recolhida && indice >= visiveis.length - ocultos}>
         <button type="button" className="item-perfil" aria-label={"Ver ficha de " + item.titulo} aria-haspopup="dialog"
           onClick={() => { avisar(""); selecionar({ ...selecao[secao].find(local => local.id === item.id), ...item }); modal.current?.showModal(); }}>
           <Capa obra={item} /><span><b>{item.titulo}</b><small>{item.detalhe}</small></span>
           <span className="seta-para-depois" aria-hidden="true">›</span>
         </button>
-      </li>)}</ul>}
+      </li>)}</ul>
+      {(inteira || (recolhida ? ocultos > 0 : listaParaDepois.length > 4)) && <button type="button" className="editar-pagina" aria-expanded={inteira}
+        onClick={() => mostrarInteira(!inteira)}>{inteira ? "Mostrar menos" : "Ver todos os " + listaParaDepois.length + " " + secao}</button>}</>}
     <PainelObra modal={modal} aoFechar={() => { if (!marcado) titulo.current?.focus(); selecionar(undefined); }}>{obra && (livros ?
       <FichaDoDiario key={obra.id} obra={obra} secao={secao} acompanhamento={acompanhamento} fechar={() => modal.current?.close()} avisar={avisar} /> : <>
       <Ficha key={obra.id} secao={secao} obra={obra} />
@@ -108,6 +143,7 @@ export function Perfil({ secao, abrirDiario }: { secao: Secao; abrirDiario: () =
   const campoFoto = useRef<HTMLInputElement>(null);
   const [social, definirSocial] = useState<{ seguidores: number; seguindo: number }>();
   const [lista, abrirLista] = useState<"seguidores" | "seguindo">();
+  const atividade = useRef<HTMLElement>(null);
 
   useEffect(() => {
     const usuario = perfil?.usuario;
@@ -236,9 +272,9 @@ export function Perfil({ secao, abrirDiario }: { secao: Secao; abrirDiario: () =
     <FavoritosPerfil {...acompanhamento} secao={secao} abrirDiario={abrirDiario} />
     {!conta && <IngressoPerfil secao={secao} concluidas={concluidas} resenhas={resenhas} media={media} avaliacoes={avaliacoes.length} />}
     <div className="atividade-perfil">
-      <AtividadeRecente secao={secao} registros={registros} abrirDiario={abrirDiario} />
+      <AtividadeRecente ref={atividade} secao={secao} registros={registros} abrirDiario={abrirDiario} />
       <div>
-        {!livros && <ListaParaDepois secao={secao} acompanhamento={acompanhamento} />}
+        {!livros && <ListaParaDepois secao={secao} acompanhamento={acompanhamento} vizinho={atividade} />}
         {(livros || andamento.length > 0) && <article>
           <h2>{livros ? "Lendo agora" : "Assistindo agora"}</h2>
           {andamento.length === 0 && <p>Nenhuma obra em andamento.</p>}

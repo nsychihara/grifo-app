@@ -888,7 +888,7 @@ progress { width: 100%; height: 8px; accent-color: var(--vinho); }
 .etiqueta-ingresso { color: var(--suave); font-size: 11px; line-height: var(--pauta); letter-spacing: .14em; text-transform: uppercase; }
 .numero-ingresso { color: var(--tinta); font: 50px/calc(2 * var(--pauta)) var(--serifa); white-space: nowrap; }
 .estrelas-media { position: relative; display: inline-block; overflow: hidden; margin-right: 12px; color: var(--vinho); line-height: 0; vertical-align: -4px; }
-.estrelas-media > span { position: absolute; inset: 0 auto 0 0; overflow: hidden; }
+.estrelas-media > span { position: absolute; inset: 0 auto 0 0; overflow: hidden; width: calc(var(--cheias) * 29px + (2.9px + var(--fracao) * 18.2px) * 26 / 24); }
 .estrelas-media svg { width: 26px; height: 26px; margin-right: 3px; fill: transparent; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; }
 .estrelas-media svg:last-child { margin-right: 0; }
 .estrelas-media svg[data-cheia="true"] { fill: currentColor; }
@@ -969,6 +969,10 @@ progress { width: 100%; height: 8px; accent-color: var(--vinho); }
 .lista-para-depois li:last-child .item-perfil { padding-bottom: 0; }
 .lista-para-depois .item-perfil:is(:hover, :focus-visible) b { color: var(--vinho); }
 .seta-para-depois { margin-left: auto; color: var(--vinho); font-size: 24px; }
+.lista-para-depois.recolhida { display: flex; flex-direction: column; }
+.recolhida ul { display: flex; flex-flow: column wrap; flex: 1; min-height: 0; overflow: hidden; }
+.recolhida li { display: flex; flex: 1 0 auto; width: 100%; }
+.recolhida .editar-pagina { align-self: flex-start; }
 .controles button[aria-disabled="true"] { opacity: .58; }
 .trecho-perfil { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin-top: 5px; }
 .atividade-recente { container-type: inline-size; min-width: 0; }
@@ -1514,7 +1518,7 @@ fieldset { border: 0; padding: 0; margin: 10px 0; }
   .abertura-texto .busca { grid-column: 1; grid-row: auto; margin-top: 18px; }
   .vitrine { gap: 18px; padding: 18px; border-radius: 16px; }
   .vitrine-destaque { grid-template-columns: 108px minmax(0, 1fr); gap: 16px 18px; }
-  .diario[data-secao="filmes"] .vitrine-destaque { align-self: stretch; grid-template-rows: auto 1fr auto; }
+  .diario[data-secao="filmes"] .vitrine-destaque { align-self: stretch; grid-template-rows: auto 1fr; }
   .diario[data-secao="filmes"] .vitrine-texto p { align-self: start; }
   .vitrine-texto { display: contents; }
   .vitrine-titulo { view-transition-name: vitrine-titulo; }
@@ -1522,9 +1526,8 @@ fieldset { border: 0; padding: 0; margin: 10px 0; }
   .vitrine-titulo { grid-column: 2; }
   .vitrine-titulo h3 { font-size: clamp(26px, 7.4vw, 34px); }
   .vitrine-titulo small { margin-top: 8px; font-size: 13px; }
-  .vitrine-texto p, .ver-ficha { grid-column: 1 / -1; }
+  .vitrine-texto p { grid-column: 1 / -1; }
   .vitrine-texto p { margin-top: 0; font-size: 16px; -webkit-line-clamp: 5; }
-  .ver-ficha { justify-self: start; margin-top: 0; }
   .volume { transform: perspective(700px) rotateY(-24deg); }
   .vitrine-objeto .capa { box-shadow: 10px 14px 22px rgb(0 0 0 / 40%); }
   .vitrine-objeto .capa i { font-size: 56px; }

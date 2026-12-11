@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import type { Secao } from "./catalogo";
 import { desenhoDaEstrela } from "./ficha-diario";
 import { LinkAssistidos } from "./lista-assistidos";
@@ -26,7 +27,7 @@ export function IngressoPerfil({ secao, concluidas, resenhas, media, avaliacoes,
       <dt>{avaliacoes ? "Média de " + avaliacoes + (avaliacoes === 1 ? " avaliação" : " avaliações") : "Nenhuma avaliação ainda"}</dt>
       <dd className="etiqueta-ingresso" aria-hidden="true">{livros ? "Parecer" : "Nota da casa"}</dd>
       <dd className="numero-ingresso">
-        <span className="estrelas-media" aria-hidden="true"><Estrelas /><span style={{ width: nota / 5 * 100 + "%" }}><Estrelas cheias /></span></span>
+        <span className="estrelas-media" aria-hidden="true"><Estrelas /><span style={{ "--cheias": Math.floor(nota), "--fracao": nota % 1 } as CSSProperties}><Estrelas cheias /></span></span>
         <span className="valor-media">{media ?? "—"}</span>
       </dd>
     </div>
