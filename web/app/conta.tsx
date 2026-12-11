@@ -21,6 +21,8 @@ export function Conta({children}: {children:ReactNode}) {
   const [pronto, preparar] = useState(false);
   const [aberto, abrir] = useState(false);
   const [cadastro, cadastrar] = useState(false);
+  const [esqueci, esquecer] = useState(false);
+  const [redefinicao, definirRedefinicao] = useState<string | null>(null);
   const [ocupado, ocupar] = useState(false);
   const [aviso, avisar] = useState("");
   const [temLocais, indicarLocais] = useState(false);
@@ -50,9 +52,18 @@ export function Conta({children}: {children:ReactNode}) {
   }, []);
 
   useEffect(() => {
-    function pedirEntrada() { abrir(true); cadastrar(false); avisar(""); }
+    function pedirEntrada() { abrir(true); cadastrar(false); esquecer(false); avisar(""); }
     window.addEventListener("grifo-entrar", pedirEntrada);
     return () => window.removeEventListener("grifo-entrar", pedirEntrada);
+  }, []);
+
+  useEffect(() => {
+    const endereco = new URL(location.href);
+    const token = endereco.searchParams.get("redefinir");
+    if (!token) return;
+    endereco.searchParams.delete("redefinir");
+    history.replaceState(history.state, "", endereco.pathname + endereco.search + endereco.hash);
+    definirRedefinicao(token); abrir(true);
   }, []);
 
   useEffect(() => {
@@ -91,7 +102,8 @@ export function Conta({children}: {children:ReactNode}) {
           const canal = new BroadcastChannel("grifo-conta"); canal.postMessage("sessao"); canal.close();
         }
         if (acao === "sair") abrir(false);
-        cadastrar(false);
+        if (acao === "redefinir") avisar("Senha alterada. Você já está na sua conta.");
+        cadastrar(false); esquecer(false); definirRedefinicao(null);
       }
     } catch (e) { avisar(e instanceof Error ? e.message : "Tente novamente."); }
     finally { ocupar(false); }
@@ -105,6 +117,20 @@ export function Conta({children}: {children:ReactNode}) {
     const campos = new FormData(evento.currentTarget);
     void executar(cadastro ? "criar" : "entrar",{email:campos.get("email"),senha:campos.get("senha"),usuario:campos.get("usuario")});
   }
+  async function pedirRedefinicao(evento: FormEvent<HTMLFormElement>) {
+    evento.preventDefault();
+    const campos = new FormData(evento.currentTarget);
+    ocupar(true); avisar("");
+    try {
+      await requisitar({acao:"esquecer",email:campos.get("email")});
+      avisar("Se houver uma conta com este e-mail, enviamos um link para criar uma nova senha. Ele vale por 1 hora. Confira também a caixa de spam.");
+    } catch (e) { avisar(e instanceof Error ? e.message : "Tente novamente."); }
+    finally { ocupar(false); }
+  }
+  function redefinir(evento: FormEvent<HTMLFormElement>) {
+    evento.preventDefault();
+    void executar("redefinir",{token:redefinicao,senha:new FormData(evento.currentTarget).get("senha")});
+  }
   const salvar = (dados: Omit<PerfilPessoal, "usuario"> & { usuario: string }) => emOrdem(async () => {
     receber(await requisitar({acao:"perfil", conta:email, ...dados}));
   });
@@ -114,20 +140,33 @@ export function Conta({children}: {children:ReactNode}) {
       aria-label={perfil?.foto ? "Meu perfil" : undefined} title={perfil?.foto ? "Meu perfil" : undefined} onClick={abrirPerfil}>
       {perfil?.foto ? <img src={perfil.foto} alt="" width={42} height={42} /> : perfil?.apelido || "Meu perfil"}
     </button> : <button className="link-conta" aria-expanded={aberto} onClick={() => { abrir(!aberto); avisar(""); }}>Entrar ou criar conta</button>}
-      {aberto && !email && <section className="painel-conta">
-        <form onSubmit={autenticar} key={String(cadastro)}><h2>{cadastro ? "Criar conta" : "Entrar no Grifo"}</h2>
+      {aberto && (!email || redefinicao) && <section className="painel-conta">
+        {redefinicao ? <form onSubmit={redefinir} key="redefinir"><h2>Nova senha</h2>
+          <label>Nova senha<input type="password" name="senha" autoComplete="new-password" required minLength={10} maxLength={256} /></label>
+          <small>Use pelo menos 10 caracteres. Ao salvar, a conta sai dos outros aparelhos.</small>
+          <button disabled={ocupado}>Salvar nova senha</button>
+          <button type="button" disabled={ocupado} onClick={() => { definirRedefinicao(null); avisar(""); }}>Cancelar</button>
+          {aviso && <p role="alert">{aviso}</p>}
+        </form> : esqueci ? <form onSubmit={pedirRedefinicao} key="esqueci"><h2>Esqueci minha senha</h2>
+          <label>E-mail<input type="email" name="email" autoComplete="email" required maxLength={254} /></label>
+          <small>Enviaremos um link para você criar uma nova senha.</small>
+          <button disabled={ocupado}>Enviar link</button>
+          <button type="button" disabled={ocupado} onClick={() => { esquecer(false); avisar(""); }}>Voltar</button>
+          {aviso && <p role="alert">{aviso}</p>}
+        </form> : <form onSubmit={autenticar} key={String(cadastro)}><h2>{cadastro ? "Criar conta" : "Entrar no Grifo"}</h2>
           {cadastro && <CampoUsuario />}
           <label>E-mail<input type="email" name="email" autoComplete="email" required maxLength={254} /></label>
           <label>Senha<input type="password" name="senha" autoComplete={cadastro ? "new-password" : "current-password"} required minLength={cadastro ? 10 : 1} maxLength={256} /></label>
           {cadastro && <small>Use pelo menos 10 caracteres. Seu diário aparece no seu perfil público, e dá para deixá-lo privado depois.</small>}
           <button disabled={ocupado}>{cadastro ? "Criar minha conta" : "Entrar"}</button>
           <button type="button" disabled={ocupado} onClick={() => { cadastrar(!cadastro); avisar(""); }}>{cadastro ? "Já tenho conta" : "Criar conta"}</button>
+          {!cadastro && <button type="button" disabled={ocupado} onClick={() => { esquecer(true); avisar(""); }}>Esqueci minha senha</button>}
           {aviso && <p role="alert">{aviso}</p>}
-        </form>
-        <p>Sem conta, seu diário fica só neste navegador.</p>
-        <button type="button" onClick={abrirPerfil}>Ver meu perfil</button>
+        </form>}
+        {!email && <><p>Sem conta, seu diário fica só neste navegador.</p>
+        <button type="button" onClick={abrirPerfil}>Ver meu perfil</button></>}
       </section>}
-      {aviso && (!aberto || email) && <p role="status">{aviso}</p>}
+      {aviso && (!aberto || (email && !redefinicao)) && <p role="status">{aviso}</p>}
     </aside>
     {pronto ? <div key={email ?? "visitante"}><PerfilDaConta.Provider value={email ? { perfil, email, ocupado, salvar,
       importar: temLocais ? () => executar("importar",{dados:dadosLocais()}) : undefined, sair: () => executar("sair") } : null}>{children}</PerfilDaConta.Provider></div> : <main><p>Carregando diário…</p>{aviso && <button onClick={() => location.reload()}>Tentar novamente</button>}</main>}

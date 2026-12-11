@@ -1143,9 +1143,11 @@ body:has(.detalhe-obra[open]) { overflow: hidden; }
 .cabecalho-obra p { margin-bottom: 5px; }
 .autores-da-obra a { color: var(--vinho); font-weight: 650; text-underline-offset: .19em; }
 .autores-da-obra a:focus-visible { text-decoration-thickness: 2px; }
-.nota-imdb { display: block; margin-top: 4px; }
-.nota-imdb a { color: var(--vinho); font-weight: 650; text-decoration: none; }
-.nota-imdb a:is(:hover, :focus-visible) { text-decoration: underline; text-underline-offset: .19em; }
+.cabecalho-obra .nota-imdb { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin: 10px 0 0; }
+.selo-imdb { align-self: center; padding: 3px 7px; border-radius: 4px; background: var(--vinho); color: var(--sobre-vinho); font-size: 13px; font-weight: 800; line-height: 1.2; }
+.nota-imdb strong { color: var(--tinta); font: 400 24px/1 var(--serifa); }
+.nota-imdb > span:not(.selo-imdb) { margin-left: -4px; color: var(--suave); font-size: 15px; }
+.nota-imdb small { color: var(--suave); }
 .detalhe-obra h3 { margin: 22px 0 8px; }
 .sinopse { white-space: pre-line; margin-bottom: 16px; }
 .sinopse:has(+ .mais-sinopse) { margin-bottom: 4px; }

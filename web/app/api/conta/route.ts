@@ -1,19 +1,21 @@
 import { randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 import { del, put } from "@vercel/blob";
-import { NextRequest } from "next/server";
+import { after, NextRequest } from "next/server";
 import type { PoolClient } from "pg";
 import { chaveDoGrifo, chaveOrdemFavoritos, lerOrdemFavoritos, podeGravarFavoritos, prefixoAssistidos, prefixoFavoritos, prefixoOrdemFavoritos, prefixoQueroLer, prefixoWatchlist } from "../../chaves";
 import type { Secao } from "../../catalogo";
 import { normalizarUsuario, problemaNoUsuario } from "../../social";
 import { contarNovidades, prefixoRegistro } from "../social/consultas";
 import { banco, transacao } from "./banco";
+import { enviarRedefinicao } from "./email";
 import { type Conta, erro, hash, origemDe, permitir, resposta, sessao } from "./sessao";
 
 export const dynamic = "force-dynamic";
 const derivar = promisify(scrypt);
 const prazo = 30 * 86400;
 const intervaloDoUsuario = 30 * 86400000;
+const validadeDaRedefinicao = 3600000;
 const secoesFavoritos = ["livros", "filmes"] as const;
 type Item = [string, string | null];
 
@@ -180,6 +182,57 @@ export async function POST(req: NextRequest) {
     if (id === undefined) return erro("Não foi possível criar uma conta com este e-mail.",409);
     const res = resposta(await estado({id,email}));
     res.cookies.set("grifo_sessao",token,{httpOnly:true,sameSite:"lax",secure:origem.startsWith("https:"),path:"/",maxAge:prazo});
+    return res;
+  }
+  if (acao === "esquecer") {
+    const email = typeof corpo.email === "string" ? corpo.email.trim().toLowerCase() : "";
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) return erro("Confira o e-mail.",400);
+    const db = banco();
+    const janela = Math.floor(Date.now() / 600000);
+    await db.query("DELETE FROM tentativas WHERE janela < $1", [janela]);
+    if (!await permitir("global",300,janela) || !await permitir("redefinir:" + email,3,janela))
+      return erro("Muitas tentativas. Aguarde alguns minutos.",429);
+    const base = process.env.GRIFO_ORIGIN || (process.env.NODE_ENV === "production" ? "" : origem);
+    after(async () => {
+      if (!base) return console.error("Configure GRIFO_ORIGIN para enviar links de redefinição de senha.");
+      try {
+        const {rows:[existente]} = await db.query<{id:number}>("SELECT id FROM contas WHERE email=$1", [email]);
+        if (!existente) return;
+        const token = randomBytes(32).toString("hex");
+        const agora = Date.now();
+        await db.query("DELETE FROM redefinicoes WHERE vence<=$1 OR conta=$2", [agora, existente.id]);
+        await db.query("INSERT INTO redefinicoes (hash,conta,vence) VALUES ($1,$2,$3)", [hash(token), existente.id, agora + validadeDaRedefinicao]);
+        await enviarRedefinicao(email, base + "/?redefinir=" + token);
+      } catch (falha) {
+        console.error("Falha ao preparar a redefinição de senha:", falha instanceof Error ? falha.message : "erro desconhecido");
+      }
+    });
+    return resposta({ok:true});
+  }
+  if (acao === "redefinir") {
+    const {token, senha} = corpo;
+    if (typeof token !== "string" || !/^[0-9a-f]{64}$/.test(token)) return erro("Este link não é válido. Peça um novo.",400);
+    if (typeof senha !== "string" || senha.length < 10 || senha.length > 256) return erro("Use pelo menos 10 caracteres na senha.",400);
+    const {rowCount} = await banco().query("SELECT 1 FROM redefinicoes WHERE hash=$1 AND vence>$2", [hash(token), Date.now()]);
+    if (!rowCount) return erro("Este link expirou ou já foi usado. Peça um novo.",400);
+    const sal = randomBytes(16).toString("hex");
+    const derivada = await derivar(senha,sal,64) as Buffer;
+    const novaSessao = randomBytes(32).toString("hex");
+    const conta = await transacao(async cliente => {
+      const agora = Date.now();
+      const {rows:[pedido]} = await cliente.query<Conta>(`
+        DELETE FROM redefinicoes r USING contas c WHERE r.hash=$1 AND r.vence>$2 AND c.id=r.conta
+        RETURNING c.id,c.email`, [hash(token), agora]);
+      if (!pedido) return;
+      await cliente.query("UPDATE contas SET sal=$2,senha=$3 WHERE id=$1", [pedido.id, sal, derivada]);
+      await cliente.query("DELETE FROM redefinicoes WHERE conta=$1", [pedido.id]);
+      await cliente.query("DELETE FROM sessoes WHERE conta=$1 OR vence<=$2", [pedido.id, agora]);
+      await cliente.query("INSERT INTO sessoes (hash,conta,vence) VALUES ($1,$2,$3)", [hash(novaSessao), pedido.id, agora + prazo * 1000]);
+      return pedido;
+    });
+    if (!conta) return erro("Este link expirou ou já foi usado. Peça um novo.",400);
+    const res = resposta(await estado(conta));
+    res.cookies.set("grifo_sessao",novaSessao,{httpOnly:true,sameSite:"lax",secure:origem.startsWith("https:"),path:"/",maxAge:prazo});
     return res;
   }
   const conta = await sessao(req);

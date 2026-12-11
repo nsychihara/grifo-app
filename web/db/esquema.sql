@@ -59,6 +59,13 @@ CREATE TABLE IF NOT EXISTS sessoes (
   vence BIGINT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS redefinicoes (
+  hash TEXT PRIMARY KEY,
+  conta INTEGER NOT NULL REFERENCES contas(id),
+  vence BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS redefinicoes_conta ON redefinicoes (conta);
+
 CREATE TABLE IF NOT EXISTS itens (
   conta INTEGER NOT NULL REFERENCES contas(id),
   chave TEXT NOT NULL,

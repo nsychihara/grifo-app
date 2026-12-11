@@ -65,7 +65,6 @@ export async function GET(request: Request) {
       return Response.json({
         sinopse: dados.overview || undefined,
         capa: cartaz ? "https://image.tmdb.org/t/p/w500" + cartaz : undefined,
-        media: dados.vote_count > 0 ? dados.vote_average / 2 : undefined,
         ondeAssistir: dados["watch/providers"] ? ondeAssistir(dados["watch/providers"].results?.BR) : undefined,
         direcao: dados.credits?.crew?.filter((pessoa: { job: string }) => pessoa.job === "Director").map((pessoa: { name: string }) => pessoa.name),
         elenco: dados.credits?.cast?.slice(0, 2).map((pessoa: { name: string }) => pessoa.name),

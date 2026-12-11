@@ -97,7 +97,7 @@ export function PainelObra({ modal, aoFechar, children, rotulo = "registrar" }: 
 export function Ficha({ obra, secao, mostrarAssisti = true, priorizarCapa = false, acoes, rodape }: {
   obra: Obra; secao: Secao; mostrarAssisti?: boolean; priorizarCapa?: boolean; acoes?: ReactNode; rodape?: (paginas?: number) => ReactNode;
 }) {
-  const [dados, definir] = useState<Partial<Obra> & { paginasEdicao?: number; fonte?: string; direcao?: string[]; elenco?: string[]; imdb?: { id: string; nota: number; votos: number }; ondeAssistir?: { tipo: string; servicos: { nome: string; logo: string }[] }[] }>({});
+  const [dados, definir] = useState<Partial<Obra> & { paginasEdicao?: number; fonte?: string; direcao?: string[]; elenco?: string[]; imdb?: { nota: number; votos: number }; ondeAssistir?: { tipo: string; servicos: { nome: string; logo: string }[] }[] }>({});
   const [carregando, carregar] = useState(true);
   const livro = secao === "livros";
   const autores = livro ? autoresDaObra(obra) : [];
@@ -130,7 +130,7 @@ export function Ficha({ obra, secao, mostrarAssisti = true, priorizarCapa = fals
   const ficha = { ...obra, ...dados, capa: capaPrincipal ?? dados.capa ?? obra.capa, capaAlternativa };
   const paginas = livro ? paginasCatalogadas ?? paginasDaEdicao(edicao ? dados.paginasEdicao : ficha.capa === dados.capa ? dados.paginas : undefined) : undefined;
   const sinopseDoGrifo = selecao.livros.find(local => local.id === obra.id)?.sinopse;
-  const fonte = dados.media !== undefined && dados.fonte ? dados.fonte : secao === "filmes" ? "TMDB" : obra.id.startsWith("google:") ? "Google Books" : "Open Library";
+  const fonte = dados.media !== undefined && dados.fonte ? dados.fonte : obra.id.startsWith("google:") ? "Google Books" : "Open Library";
   const exibirAssisti = secao === "filmes" && mostrarAssisti;
   return <>
     <div className="cabecalho-obra"><Capa key={ficha.capa} obra={ficha} tamanhoLivro={secao === "livros" ? "resultado" : undefined} /><div>
@@ -147,11 +147,13 @@ export function Ficha({ obra, secao, mostrarAssisti = true, priorizarCapa = fals
         }}>{nome}</Link></span>;
       })}{ano && " · " + ano}</p> : <p>{[obra.detalhe, dados.direcao?.join(" e ")].filter(Boolean).join(" · ")}</p>}
       {paginas && <small>{paginas.toLocaleString("pt-BR")} {paginas === 1 ? "página" : "páginas"}</small>}
-      {dados.elenco?.length > 0 && <p>{dados.elenco.join(", ")}</p>}<small>{typeof ficha.media === "number" ?
-        "★ " + ficha.media.toLocaleString("pt-BR", {maximumFractionDigits:1}) + " / 5 · " + fonte :
-        carregando ? "Consultando nota média…" : "Nota média indisponível"}</small>
-      {dados.imdb && <small className="nota-imdb"><a href={"https://www.imdb.com/title/" + dados.imdb.id + "/"} target="_blank" rel="noopener noreferrer">
-        IMDb {dados.imdb.nota.toLocaleString("pt-BR", {minimumFractionDigits:1})} / 10</a> · {dados.imdb.votos.toLocaleString("pt-BR", {notation:"compact"})} {dados.imdb.votos === 1 ? "voto" : "votos"}</small>}
+      {dados.elenco?.length > 0 && <p>{dados.elenco.join(", ")}</p>}
+      {livro ? <small>{typeof ficha.media === "number" ? "★ " + ficha.media.toLocaleString("pt-BR", {maximumFractionDigits:1}) + " / 5 · " + fonte :
+        carregando ? "Consultando nota média…" : "Nota média indisponível"}</small> :
+        dados.imdb ? <p className="nota-imdb"><span className="selo-imdb">IMDb</span>
+          <strong>{dados.imdb.nota.toLocaleString("pt-BR", {minimumFractionDigits:1})}</strong><span>/ 10</span>
+          <small>{dados.imdb.votos.toLocaleString("pt-BR", {notation:"compact"})} {dados.imdb.votos === 1 ? "voto" : "votos"}</small></p> :
+        <small>{carregando ? "Consultando nota do IMDb…" : "Nota do IMDb indisponível"}</small>}
     </div></div>
     <h3>Sinopse</h3><Sinopse texto={sinopseDoGrifo || (dados.fonte === "Google Books" ? dados.sinopse : undefined) || obra.sinopse || ficha.sinopse || (carregando ? "Carregando sinopse…" : "O catálogo não disponibilizou uma sinopse.")} />
     {secao === "filmes" && (carregando || dados.ondeAssistir) && <section className="onde-assistir"><h3>Onde assistir</h3>
